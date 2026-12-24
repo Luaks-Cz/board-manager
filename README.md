@@ -29,8 +29,8 @@ Only saved work is copied, so save the schematic and PCB first.
 ## Install
 
 1. In KiCad, open Plugin and Content Manager and click **Manage...**
-2. Add this link, with your GitHub username in it:
-   `https://github.com/YOUR-USERNAME/board-manager/releases/latest/download/repository.json`
+2. Add this link:
+   `https://github.com/Luaks-Cz/board-manager/releases/latest/download/repository.json`
 3. Choose the Board Manager repository in the list, install the plugin and apply the changes.
 4. Open a board in the PCB editor and click the Board Manager button.
 
