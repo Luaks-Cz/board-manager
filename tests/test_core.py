@@ -26,11 +26,15 @@ def make_project(root, folder="rev0", stem=BOARD + " rev0"):
     return d / (stem + ".kicad_pcb")
 
 
-def run(path, kind):
+def run(path):
     det = core.detect(path)
-    plan = core.Plan(det, kind, det.boards[0], det.revs[0], det.variants[0])
+    plan = core.Plan(det, det.boards[0], det.revs[0])
     core.execute(plan)
     return plan
+
+
+def names(folder):
+    return sorted(p.name for p in folder.iterdir())
 
 
 class CoreTest(unittest.TestCase):
@@ -38,37 +42,53 @@ class CoreTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def test_unmarked_project_then_new_rev(self):
+    def test_new_rev(self):
         pcb = make_project(self.tmp.name)
         before = {p.name: p.read_bytes() for p in pcb.parent.iterdir()}
-        first = run(pcb, "variant")
-        self.assertEqual(first.target, (0, "A"))
-        self.assertEqual(sorted(p.name for p in pcb.parent.parent.iterdir()), ["rev0", "rev0A"])
+        plan = run(pcb)
         self.assertEqual(before, {p.name: p.read_bytes() for p in pcb.parent.iterdir()})
-        self.assertFalse(core.needs_first_version(core.detect(first.project_file()), 5, "A"))
-        self.assertEqual(run(first.project_file(), "variant").target, (0, "B"))
-        plan = run(first.project_file(), "rev")
-        self.assertEqual(plan.target, (1, "A"))
-        new = plan.folder(plan.target)
-        for name in (BOARD + " rev1A.kicad_sch", "Power.kicad_sch", BOARD + " rev1A.kicad_pcb"):
-            text = core.read_text(new / name)
-            self.assertEqual(core.title_block(text), (BOARD, "1A"))
+        self.assertEqual(names(pcb.parent.parent), ["rev0", "rev1"])
+        for name in (BOARD + " rev1.kicad_sch", "Power.kicad_sch", BOARD + " rev1.kicad_pcb"):
+            text = core.read_text(plan.folder / name)
+            self.assertEqual(core.title_block(text), (BOARD, "1"))
             self.assertNotIn("rev0", text)
+        self.assertEqual(run(pcb).target, 2)     # never reuses rev1
+
+    def test_incomplete_projects_become_their_revision_first(self):
+        for folder, stem in (("rev0A", BOARD + " rev0A"), ("rev0 old", BOARD + " rev0"),
+                             ("work", BOARD)):
+            with self.subTest(folder), tempfile.TemporaryDirectory() as tmp:
+                pcb = make_project(tmp, folder, stem)
+                plan = run(pcb)
+                self.assertEqual(names(pcb.parent.parent), sorted([folder, "rev0"]))
+                self.assertTrue(plan.project_file.is_file())
+                self.assertEqual(core.existing_first(core.detect(pcb), 0), plan.project_file)
+                with self.assertRaises(core.BoardManagerError):
+                    run(pcb)
+                self.assertEqual(run(plan.project_file).target, 1)
+
+    def test_kicad_variants_are_kept(self):
+        pcb = make_project(self.tmp.name)
+        pro = pcb.with_suffix(".kicad_pro")
+        variants = [{"name": "B", "description": "24 V"}]
+        core.write_text(pro, json.dumps({"schematic": {"variants": variants}}))
+        new = json.loads(core.read_text(run(pcb).project_file))
+        self.assertEqual(new["schematic"]["variants"], variants)
 
     def test_damaged_file_leaves_nothing_behind(self):
         pcb = make_project(self.tmp.name)
         core.write_text(pcb, "(kicad_pcb (paper")
         with self.assertRaises(core.BoardManagerError):
-            run(pcb, "rev")
+            run(pcb)
         self.assertEqual([p.name for p in pcb.parent.parent.iterdir()], ["rev0"])
 
     def test_stamp_and_variables(self):
-        plan = run(make_project(self.tmp.name), "variant")
-        pro = json.loads(core.read_text(plan.project_file()))
-        self.assertEqual(pro["text_variables"], {"BOARD": BOARD, "BOARD_REV": "0A"})
+        plan = run(make_project(self.tmp.name))
+        pro = json.loads(core.read_text(plan.project_file))
+        self.assertEqual(pro["text_variables"], {"BOARD": BOARD, "BOARD_REV": "1"})
         for section, stamp in core.STAMPS:
             self.assertEqual(pro[section]["page_layout_descr_file"], "${KIPRJMOD}/" + stamp)
-            core.parse(core.read_text(plan.project_file().with_name(stamp)))
+            core.parse(core.read_text(plan.project_file.with_name(stamp)))
 
     def test_own_drawing_sheet_is_kept(self):
         text = json.dumps({"schematic": {"page_layout_descr_file": "mine.kicad_wks"},
@@ -83,9 +103,6 @@ class CoreTest(unittest.TestCase):
         text = '(kicad_pcb (paper "A4") (property "BOARD_REV" "0A") (property "X" "0A"))'
         out = core.update_board(text, "a", "b", BOARD, "1A")
         self.assertIn('(property "BOARD_REV" "1A") (property "X" "0A")', out)
-
-    def test_next_variant(self):
-        self.assertEqual([core.next_variant(v) for v in ("A", "Z", "AZ")], ["B", "AA", "BA"])
 
 
 if __name__ == "__main__":
