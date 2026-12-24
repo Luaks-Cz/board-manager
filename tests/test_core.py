@@ -59,6 +59,28 @@ class CoreTest(unittest.TestCase):
             run(pcb, "rev")
         self.assertEqual([p.name for p in pcb.parent.parent.iterdir()], ["rev0"])
 
+    def test_stamp_and_variables(self):
+        plan = run(make_project(self.tmp.name), "variant")
+        pro = json.loads(core.read_text(plan.project_file()))
+        self.assertEqual(pro["text_variables"], {"BOARD": BOARD, "BOARD_REV": "0B"})
+        for section, stamp in core.STAMPS:
+            self.assertEqual(pro[section]["page_layout_descr_file"], "${KIPRJMOD}/" + stamp)
+            core.parse(core.read_text(plan.project_file().with_name(stamp)))
+
+    def test_own_drawing_sheet_is_kept(self):
+        text = json.dumps({"schematic": {"page_layout_descr_file": "mine.kicad_wks"},
+                           "text_variables": {"BOARD_REV": "0A", "OTHER": "x"}})
+        out, used = core.update_project(text, "a", "b", BOARD, "1A")
+        pro = json.loads(out)
+        self.assertEqual(pro["schematic"]["page_layout_descr_file"], "mine.kicad_wks")
+        self.assertEqual(used, ["board_manager_pcb.kicad_wks"])
+        self.assertEqual(pro["text_variables"], {"BOARD": BOARD, "BOARD_REV": "1A", "OTHER": "x"})
+
+    def test_variables_cached_in_pcb(self):
+        text = '(kicad_pcb (paper "A4") (property "BOARD_REV" "0A") (property "X" "0A"))'
+        out = core.update_board(text, "a", "b", BOARD, "1A")
+        self.assertIn('(property "BOARD_REV" "1A") (property "X" "0A")', out)
+
     def test_next_variant(self):
         self.assertEqual([core.next_variant(v) for v in ("A", "Z", "AZ")], ["B", "AA", "BA"])
 

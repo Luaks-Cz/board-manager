@@ -14,8 +14,14 @@ import time
 import uuid
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 RECORD_FILE = "board_manager.json"
+
+# The stamps show these project text variables, so sheets added later are
+# filled in by KiCad itself.
+BOARD_VAR, REV_VAR = "BOARD", "BOARD_REV"
+STAMP_DIR = Path(__file__).resolve().parent / "stamps"
+STAMPS = (("schematic", "board_manager_sch.kicad_wks"), ("pcbnew", "board_manager_pcb.kicad_wks"))
 
 _REV = r"rev[ ._-]?(\d+)([A-Za-z]{0,2})"
 FOLDER_RE = re.compile(r"^" + _REV + r"$", re.I)
@@ -272,6 +278,10 @@ def update_board(text, old, new, title, rev):
     for n in root.walk():
         if n.head == "sheetfile" and value(n) == old + ".kicad_sch":
             edits.append((n.items[1][0], n.items[1][1], quote(new + ".kicad_sch")))
+    for prop in root.nodes("property"):     # KiCad's own copy of the text variables
+        new_value = {BOARD_VAR: title, REV_VAR: rev}.get(value(prop))
+        if new_value is not None and len(prop.items) > 2:
+            edits.append((prop.items[2][0], prop.items[2][1], quote(new_value)))
     return _apply(text, edits)
 
 
@@ -283,6 +293,24 @@ def update_json(text, old, new):
         text = re.sub('"' + re.escape(o) + r'(?=\.kicad_[a-z]+")', lambda m: '"' + n, text)
     json.loads(text)
     return text
+
+
+def update_project(text, old, new, title, rev):
+    """Rename references, set the text variables and select the stamps.
+
+    A drawing sheet the user chose is kept. Returns (text, stamps used).
+    """
+    pro = json.loads(update_json(text, old, new))
+    pro.setdefault("text_variables", {}).update({BOARD_VAR: title, REV_VAR: rev})
+    used = []
+    for section, stamp in STAMPS:
+        settings = pro.setdefault(section, {})
+        current = settings.get("page_layout_descr_file") or ""
+        if not current or current.replace("\\", "/").rsplit("/", 1)[-1] == stamp:
+            settings["page_layout_descr_file"] = "${KIPRJMOD}/" + stamp
+            used.append(stamp)
+    out = json.dumps(pro, indent=2, ensure_ascii=False) + "\n"
+    return out.replace("\n", "\r\n") if "\r\n" in text else out, used
 
 
 def title_block(text):
@@ -432,7 +460,19 @@ def _build(plan, version, tmp, notes):
         edit(pcb, update_board, old, new, plan.board, rev)
         for t in silkscreen_labels(read_text(pcb), plan.board):
             notes.append("The PCB has fixed text that may need updating by hand: \"%s\"" % t)
-    for ext in (".kicad_pro", ".kicad_prl", ".kicad_jobset"):
+    try:
+        pro = tmp / (old + ".kicad_pro")
+        text, stamps = update_project(read_text(pro), old, new, plan.board, rev)
+        write_text(pro, text)
+    except (ValueError, AttributeError) as e:
+        raise BoardManagerError("%s.kicad_pro could not be updated: %s" % (old, e))
+    for _, stamp in STAMPS:
+        if stamp in stamps:
+            shutil.copyfile(STAMP_DIR / stamp, tmp / stamp)
+    if len(stamps) < len(STAMPS):
+        notes.append("Your own drawing sheet was kept. To show the board and rev on new pages, "
+                     "use ${%s} and ${%s} in it." % (BOARD_VAR, REV_VAR))
+    for ext in (".kicad_prl", ".kicad_jobset"):
         if (tmp / (old + ext)).exists():
             edit(tmp / (old + ext), update_json, old, new)
 
