@@ -6,7 +6,7 @@ from . import core, launcher
 
 class BoardManagerDialog(wx.Dialog):
     def __init__(self, parent, detected):
-        super().__init__(parent, title="Board Manager",
+        super().__init__(parent, title="Board Manager " + core.VERSION,
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.det = detected
         gap = self.FromDIP(10)
@@ -71,19 +71,21 @@ class BoardManagerDialog(wx.Dialog):
             source = (int(self.rev.GetValue()), self.variant.GetValue().strip().upper())
             if not source[1].isalpha() or not source[1].isascii():
                 raise ValueError
-            first = core.needs_first_version(self.det, *source)
+            first = not core.is_complete(self.det)
             taken = core.existing_versions(self.det.board_dir)
         except (ValueError, OSError):
             source, first = None, False
         for button, kind, text in ((self.new_rev, "rev", "Create new rev"),
                                    (self.new_variant, "variant", "Create new variant")):
             if first:
-                text = "Create first version  (%s)" % core.folder_name(*source)
+                exists = core.existing_first_version(self.det, *source)
+                text = "%s  (%s)" % ("Open first version" if exists else "Create first version",
+                                     core.folder_name(*source))
             elif source:
                 text += "  (%s)" % core.folder_name(*core.next_version(kind, *source, taken))
             button.SetLabel(text)
             button.Enable(ready)
-        # Before the first version exists there is only one thing to do.
+        # An incomplete project can only become, or lead to, its first version.
         self.new_variant.Show(not first)
         if self.GetSizer():
             self.Layout()
@@ -101,10 +103,6 @@ class BoardManagerDialog(wx.Dialog):
             lines += ["This project has no complete rev and variant yet, so it is first copied as "
                       "%s. Create further revs and variants from there."
                       % core.folder_name(*plan.target), ""]
-        if plan.base_exists:
-            lines += ["Note: %s already exists and stays as it is. The new version is copied from "
-                      "%s, which is open now." % (core.folder_name(*plan.source),
-                                                  self.det.project_dir.name), ""]
         lines += ["New project:", plan.stem(plan.target), ""]
         if plan.unsaved:
             lines += ["UNSAVED CHANGES FOUND, they will NOT be copied:"]
@@ -114,8 +112,30 @@ class BoardManagerDialog(wx.Dialog):
             lines += ["Only saved work is copied. Save the schematic and the PCB before you continue."]
         return "\n".join(lines)
 
+    def open_existing(self):
+        """If rev0A was already made from this project, open that instead."""
+        try:
+            pro = core.existing_first_version(self.det, int(self.rev.GetValue()),
+                                              self.variant.GetValue().strip().upper())
+        except ValueError:
+            return False    # the plan explains what is wrong with the input
+        if not pro:
+            return False
+        name = pro.parent.name
+        if self._message("%s already exists. New revs and variants are created from there.\n\n"
+                         "Changes made in %s since then are not in it.\n\nOpen %s now?"
+                         % (name, self.det.project_dir.name, name),
+                         wx.YES_NO | wx.ICON_QUESTION) == wx.ID_YES:
+            if not launcher.open_project(pro):
+                self._message("KiCad could not be started. Open it yourself:\n%s" % pro,
+                              wx.OK | wx.ICON_INFORMATION)
+            self.EndModal(wx.ID_OK)
+        return True
+
     def create(self, kind):
         try:
+            if self.open_existing():
+                return
             plan = self._plan(kind)
             icon = wx.ICON_WARNING if plan.unsaved else wx.ICON_QUESTION
             if self._message(self.confirm_text(plan),

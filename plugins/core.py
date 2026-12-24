@@ -14,7 +14,7 @@ import time
 import uuid
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 RECORD_FILE = "board_manager.json"
 
 # The stamps show these project text variables, so sheets added later are
@@ -133,12 +133,19 @@ def next_version(kind, rev, variant, taken):
     return rev, next_variant(max((v for r, v in taken if r == rev), key=_variant_key))
 
 
-def needs_first_version(det, rev, variant):
-    """True if the project has no correctly named revXY folder yet."""
+def is_complete(det):
+    """True if the project is in a folder with both rev and variant, such as rev0A."""
     folder = FOLDER_RE.match(det.project_dir.name)
-    if folder and folder.group(2):
-        return False    # already in a complete folder such as rev0A
-    return not (det.board_dir / folder_name(rev, variant)).exists()
+    return bool(folder and folder.group(2))
+
+
+def existing_first_version(det, rev, variant):
+    """Project file of the version an incomplete project already became, if any."""
+    if is_complete(det):
+        return None
+    files = sorted((det.board_dir / folder_name(rev, variant)).glob("*.kicad_pro"))
+    named = [f for f in files if f.stem.lower().endswith(folder_name(rev, variant).lower())]
+    return (named or files or [None])[0]
 
 
 # ---------------------------------------------------------------- KiCad files
@@ -385,13 +392,11 @@ class Plan:
         taken = existing_versions(det.board_dir)
         self.target = next_version(kind, self.source[0], self.source[1], taken)
 
-        # A project without rev/variant in its names first becomes rev0A. The
-        # next rev or variant is then created from there.
-        self.first = needs_first_version(det, *self.source)
+        # A project without rev/variant in its names can only become rev0A. The
+        # next revs and variants are always created from there.
+        self.first = not is_complete(det)
         if self.first:
             self.target = self.source
-        self.base_exists = (det.project_dir.name.lower() != folder_name(*self.source).lower()
-                            and self.folder(self.source).exists())
 
         self.unsaved = unsaved_files(det.project_dir)
         self.sheets, self.outside, self.missing = sheet_files(det.project_dir, det.stem)

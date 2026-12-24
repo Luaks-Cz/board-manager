@@ -45,7 +45,12 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(first.target, (0, "A"))
         self.assertEqual(sorted(p.name for p in pcb.parent.parent.iterdir()), ["rev0", "rev0A"])
         self.assertEqual(before, {p.name: p.read_bytes() for p in pcb.parent.iterdir()})
-        self.assertFalse(core.needs_first_version(core.detect(first.project_file()), 5, "A"))
+        # The old project can't be used for further versions, only rev0A can.
+        self.assertEqual(core.existing_first_version(core.detect(pcb), 0, "A"), first.project_file())
+        for kind in ("rev", "variant"):
+            with self.assertRaises(core.BoardManagerError):
+                run(pcb, kind)
+        self.assertIsNone(core.existing_first_version(core.detect(first.project_file()), 0, "A"))
         self.assertEqual(run(first.project_file(), "variant").target, (0, "B"))
         plan = run(first.project_file(), "rev")
         self.assertEqual(plan.target, (1, "A"))
