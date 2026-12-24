@@ -41,11 +41,14 @@ class CoreTest(unittest.TestCase):
     def test_unmarked_project_then_new_rev(self):
         pcb = make_project(self.tmp.name)
         before = {p.name: p.read_bytes() for p in pcb.parent.iterdir()}
-        plan = run(pcb, "variant")
-        self.assertEqual(plan.targets, [(0, "A"), (0, "B")])
+        first = run(pcb, "variant")
+        self.assertEqual(first.target, (0, "A"))
+        self.assertEqual(sorted(p.name for p in pcb.parent.parent.iterdir()), ["rev0", "rev0A"])
         self.assertEqual(before, {p.name: p.read_bytes() for p in pcb.parent.iterdir()})
-        plan = run(plan.project_file(), "rev")
-        self.assertEqual(plan.targets, [(1, "A")])
+        self.assertFalse(core.needs_first_version(core.detect(first.project_file()), 5, "A"))
+        self.assertEqual(run(first.project_file(), "variant").target, (0, "B"))
+        plan = run(first.project_file(), "rev")
+        self.assertEqual(plan.target, (1, "A"))
         new = plan.folder(plan.target)
         for name in (BOARD + " rev1A.kicad_sch", "Power.kicad_sch", BOARD + " rev1A.kicad_pcb"):
             text = core.read_text(new / name)
@@ -62,7 +65,7 @@ class CoreTest(unittest.TestCase):
     def test_stamp_and_variables(self):
         plan = run(make_project(self.tmp.name), "variant")
         pro = json.loads(core.read_text(plan.project_file()))
-        self.assertEqual(pro["text_variables"], {"BOARD": BOARD, "BOARD_REV": "0B"})
+        self.assertEqual(pro["text_variables"], {"BOARD": BOARD, "BOARD_REV": "0A"})
         for section, stamp in core.STAMPS:
             self.assertEqual(pro[section]["page_layout_descr_file"], "${KIPRJMOD}/" + stamp)
             core.parse(core.read_text(plan.project_file().with_name(stamp)))

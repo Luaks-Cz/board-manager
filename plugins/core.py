@@ -14,7 +14,7 @@ import time
 import uuid
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 RECORD_FILE = "board_manager.json"
 
 # The stamps show these project text variables, so sheets added later are
@@ -131,6 +131,14 @@ def next_version(kind, rev, variant, taken):
     if kind == "rev":
         return max(r for r, _ in taken) + 1, "A"
     return rev, next_variant(max((v for r, v in taken if r == rev), key=_variant_key))
+
+
+def needs_first_version(det, rev, variant):
+    """True if the project has no correctly named revXY folder yet."""
+    folder = FOLDER_RE.match(det.project_dir.name)
+    if folder and folder.group(2):
+        return False    # already in a complete folder such as rev0A
+    return not (det.board_dir / folder_name(rev, variant)).exists()
 
 
 # ---------------------------------------------------------------- KiCad files
@@ -377,24 +385,19 @@ class Plan:
         taken = existing_versions(det.board_dir)
         self.target = next_version(kind, self.source[0], self.source[1], taken)
 
-        # A project without rev/variant in its names first gets a correctly
-        # named copy of itself; the original is never renamed or changed.
-        self.targets = [self.target]
-        proper = (det.in_rev_folder
-                  and det.project_dir.name.lower() == folder_name(*self.source).lower()
-                  and det.stem == self.stem(self.source))
-        self.base_exists = False
-        if not proper:
-            if (det.board_dir / folder_name(*self.source)).exists():
-                self.base_exists = det.project_dir.name.lower() != folder_name(*self.source).lower()
-            else:
-                self.targets.insert(0, self.source)
+        # A project without rev/variant in its names first becomes rev0A. The
+        # next rev or variant is then created from there.
+        self.first = needs_first_version(det, *self.source)
+        if self.first:
+            self.target = self.source
+        self.base_exists = (det.project_dir.name.lower() != folder_name(*self.source).lower()
+                            and self.folder(self.source).exists())
 
         self.unsaved = unsaved_files(det.project_dir)
         self.sheets, self.outside, self.missing = sheet_files(det.project_dir, det.stem)
-        for v in self.targets:
-            if self.folder(v).exists():
-                raise BoardManagerError("%s already exists. Nothing was changed." % self.folder(v))
+        if self.folder(self.target).exists():
+            raise BoardManagerError("%s already exists. Nothing was changed."
+                                    % self.folder(self.target))
 
     def stem(self, v):
         return "%s %s" % (self.board, folder_name(*v))
@@ -531,27 +534,22 @@ def _move(src, dst):
 
 
 def execute(plan):
-    """Create the planned folders. Returns notes for the user."""
-    notes, built, done = [], [], []
+    """Create the planned folder. Returns notes for the user."""
+    notes = []
+    # Not tempfile.mkdtemp: on Windows it gives the folder private permissions.
+    tmp = plan.det.board_dir / (".bm-tmp-" + uuid.uuid4().hex[:12])
+    final = plan.folder(plan.target)
     try:
-        for v in plan.targets:
-            # Not tempfile.mkdtemp: on Windows it gives the folder private permissions.
-            tmp = plan.det.board_dir / (".bm-tmp-" + uuid.uuid4().hex[:12])
-            tmp.mkdir()
-            built.append((tmp, plan.folder(v)))
-            _build(plan, v, tmp, notes)
-            shutil.copystat(plan.det.project_dir, tmp)
-        for tmp, final in built:
-            if final.exists():
-                raise BoardManagerError("%s already exists." % final)
-            _move(tmp, final)
-            done.append(final)
+        tmp.mkdir()
+        _build(plan, plan.target, tmp, notes)
+        shutil.copystat(plan.det.project_dir, tmp)
+        if final.exists():
+            raise BoardManagerError("%s already exists." % final)
+        _move(tmp, final)
     except (BoardManagerError, OSError, UnicodeError, shutil.Error) as e:
-        for tmp, _ in built:
-            shutil.rmtree(tmp, ignore_errors=True)
-        made = ("\n\nThis was already created: " + ", ".join(p.name for p in done)) if done else ""
+        shutil.rmtree(tmp, ignore_errors=True)
         raise BoardManagerError("The copy was not created: %s\n\nYour original project was not "
-                                "changed.%s" % (e, made))
+                                "changed." % e)
     for p in plan.outside:
         notes.append("Sheet outside the project folder, shared and left as is: %s" % p)
     for p in plan.missing:

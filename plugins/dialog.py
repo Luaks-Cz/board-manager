@@ -36,7 +36,9 @@ class BoardManagerDialog(wx.Dialog):
             f.Bind(wx.EVT_TEXT, self.refresh)
             f.Bind(wx.EVT_COMBOBOX, self.refresh)
         self.refresh()
+        self.new_variant.Show()     # reserve room for both buttons
         self.SetSizerAndFit(outer)
+        self.refresh()
         self.CentreOnParent()
 
     def _field(self, grid, name, values):
@@ -65,19 +67,26 @@ class BoardManagerDialog(wx.Dialog):
 
     def refresh(self, evt=None):
         ready = all(f.GetValue().strip() for f in (self.board, self.rev, self.variant))
+        try:
+            source = (int(self.rev.GetValue()), self.variant.GetValue().strip().upper())
+            if not source[1].isalpha() or not source[1].isascii():
+                raise ValueError
+            first = core.needs_first_version(self.det, *source)
+            taken = core.existing_versions(self.det.board_dir)
+        except (ValueError, OSError):
+            source, first = None, False
         for button, kind, text in ((self.new_rev, "rev", "Create new rev"),
                                    (self.new_variant, "variant", "Create new variant")):
-            button.Enable(ready)
-            try:
-                source = (int(self.rev.GetValue()), self.variant.GetValue().strip().upper())
-                if not source[1].isalpha() or not source[1].isascii():
-                    raise ValueError
-                target = core.next_version(kind, source[0], source[1],
-                                           core.existing_versions(self.det.board_dir))
-                text += "  (%s)" % core.folder_name(*target)
-            except (ValueError, OSError):
-                pass
+            if first:
+                text = "Create first version  (%s)" % core.folder_name(*source)
+            elif source:
+                text += "  (%s)" % core.folder_name(*core.next_version(kind, *source, taken))
             button.SetLabel(text)
+            button.Enable(ready)
+        # Before the first version exists there is only one thing to do.
+        self.new_variant.Show(not first)
+        if self.GetSizer():
+            self.Layout()
         if evt:
             evt.Skip()
 
@@ -88,10 +97,10 @@ class BoardManagerDialog(wx.Dialog):
     def confirm_text(self, plan):
         lines = ["Create %s from the open project (%s)?" % (
             core.folder_name(*plan.target), self.det.project_dir.name), ""]
-        if len(plan.targets) > 1:
-            lines += ["This project doesn't follow the naming scheme yet, so two copies will be made:",
-                      "  - %s: the current project, correctly named" % core.folder_name(*plan.targets[0]),
-                      "  - %s: the new version" % core.folder_name(*plan.target), ""]
+        if plan.first:
+            lines += ["This project has no complete rev and variant yet, so it is first copied as "
+                      "%s. Create further revs and variants from there."
+                      % core.folder_name(*plan.target), ""]
         if plan.base_exists:
             lines += ["Note: %s already exists and stays as it is. The new version is copied from "
                       "%s, which is open now." % (core.folder_name(*plan.source),
@@ -123,8 +132,6 @@ class BoardManagerDialog(wx.Dialog):
             return
         opened = launcher.open_project(plan.project_file())
         text = "%s was created." % core.folder_name(*plan.target)
-        if len(plan.targets) > 1:
-            text = "%s and %s were created." % tuple(core.folder_name(*v) for v in plan.targets)
         if opened:
             text += ("\n\n%s is opening in a new KiCad window. Close this one so you don't edit "
                      "the old version by mistake." % core.folder_name(*plan.target))

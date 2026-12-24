@@ -14,7 +14,7 @@ PCB-0001 - Stepper driver TMC5240/
   rev1A/    the PCB itself changed
 ```
 
-A missing revision counts as `0` and a missing variant as `A`.
+A missing revision counts as `0` and a missing variant as `A`. Such a project is first copied as `rev0A`; new revs and variants are then created from there.
 
 ## What it does
 
