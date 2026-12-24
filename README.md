@@ -21,10 +21,15 @@ A missing revision counts as `0` and a missing variant as `A`.
 - Copies the open project into the next free revision or variant folder
 - Renames the project files and updates KiCad's references to them
 - Fills in the title and revision on every schematic page and the PCB page
+- Adds a stamp that shows the board, sheet name and revision, also on sheets you add later
 - Leaves out backups, autosaves, lock files and the `production` folder
 - Never changes the original project or overwrites an existing folder
 
 Only saved work is copied, so save the schematic and PCB first.
+
+## Title stamp
+
+Each new version gets two project text variables, `BOARD` and `BOARD_REV`, and a drawing sheet that shows them. It looks like KiCad's standard one. If a project already uses its own drawing sheet, that one is kept.
 
 ## Install
 
