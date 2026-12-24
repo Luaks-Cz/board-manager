@@ -10,7 +10,7 @@ class BoardManagerAction(pcbnew.ActionPlugin):
     def defaults(self):
         self.name = "Board Manager"
         self.category = "Project management"
-        self.description = "Create new revisions and variants of the open board"
+        self.description = "Create a new revision of the open board"
         self.show_toolbar_button = True
         icon = os.path.join(os.path.dirname(__file__), "icon.png")
         self.icon_file_name = icon

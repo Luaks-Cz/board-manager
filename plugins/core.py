@@ -3,7 +3,10 @@
 Pure Python with no KiCad or GUI imports, so it can be tested on its own and
 reused when KiCad 11 replaces today's plugin interface.
 
-Layout:  PCB-0001 - Name / rev0A / "PCB-0001 - Name rev0A.kicad_pro"
+Layout:  PCB-0001 - Name / rev0 / "PCB-0001 - Name rev0.kicad_pro"
+
+A revision is a change to the PCB itself. Different parts on the same PCB are
+KiCad design variants inside the project.
 """
 import datetime
 import json
@@ -14,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 RECORD_FILE = "board_manager.json"
 
 # The stamps show these project text variables, so sheets added later are
@@ -23,6 +26,8 @@ BOARD_VAR, REV_VAR = "BOARD", "BOARD_REV"
 STAMP_DIR = Path(__file__).resolve().parent / "stamps"
 STAMPS = (("schematic", "board_manager_sch.kicad_wks"), ("pcbnew", "board_manager_pcb.kicad_wks"))
 
+# The optional letter is read only to recognise folders made by versions before
+# 0.3, such as rev0A.
 _REV = r"rev[ ._-]?(\d+)([A-Za-z]{0,2})"
 FOLDER_RE = re.compile(r"^" + _REV + r"$", re.I)
 SUFFIX_RE = re.compile(r"^(.*?)[ _-]+" + _REV + r"$", re.I)
@@ -40,29 +45,8 @@ class BoardManagerError(Exception):
 
 # ---------------------------------------------------------------- naming
 
-def label(rev, variant):
-    return "%d%s" % (rev, variant)
-
-
-def folder_name(rev, variant):
-    return "rev" + label(rev, variant)
-
-
-def next_variant(variant):
-    """A -> B, Z -> AA, AZ -> BA."""
-    n = 0
-    for ch in variant.upper():
-        n = n * 26 + ord(ch) - 64
-    n += 1
-    out = ""
-    while n:
-        n, r = divmod(n - 1, 26)
-        out = chr(65 + r) + out
-    return out
-
-
-def _variant_key(v):
-    return (len(v), v)
+def folder_name(rev):
+    return "rev%d" % rev
 
 
 def _unique(values):
@@ -80,10 +64,11 @@ class Detected:
         self.project_dir = Path(project_dir)
         self.stem = stem
         in_rev = FOLDER_RE.match(self.project_dir.name)
-        # Normally projects sit in <board>/revXY. If they sit directly in the
-        # board folder, new versions are created inside that folder.
-        self.in_rev_folder = bool(in_rev)
-        self.board_dir = self.project_dir.parent if in_rev else self.project_dir
+        self.complete = bool(in_rev and not in_rev.group(2))
+        # Normally projects sit in <board>/revN. If they sit directly in the
+        # board folder, revisions are created inside that folder.
+        in_board = in_rev or BOARD_RE.match(self.project_dir.parent.name)
+        self.board_dir = self.project_dir.parent if in_board else self.project_dir
         in_file = SUFFIX_RE.match(stem)
 
         # In each list the folder's answer comes first, then the file's.
@@ -91,18 +76,14 @@ class Detected:
         self.boards = _unique(b for b in (self.board_dir.name, file_board) if BOARD_RE.match(b))
         found = [m.groups()[-2:] for m in (in_rev, in_file) if m]
         self.revs = _unique(str(int(r)) for r, _ in found) or ["0"]
-        self.variants = _unique(v.upper() for _, v in found) or ["A"]
         self.rev_missing = not found
-        self.variant_missing = not any(v for _, v in found)
+        self.has_stamp = (self.project_dir / STAMPS[0][1]).exists()
 
     @property
     def conflicts(self):
-        out = []
-        for what, vals in (("board name", self.boards), ("revision", self.revs),
-                           ("variant", self.variants)):
-            if len(vals) > 1:
-                out.append("%s: folder says '%s', file says '%s'" % (what, vals[0], vals[1]))
-        return out
+        return ["%s: folder says '%s', file says '%s'" % (what, vals[0], vals[1])
+                for what, vals in (("board name", self.boards), ("revision", self.revs))
+                if len(vals) > 1]
 
 
 def detect(path):
@@ -116,35 +97,18 @@ def detect(path):
     return Detected(pro.parent, pro.stem)
 
 
-def existing_versions(board_dir):
-    out = set()
-    for p in Path(board_dir).iterdir():
-        m = FOLDER_RE.match(p.name) if p.is_dir() else None
-        if m:
-            out.add((int(m.group(1)), (m.group(2) or "A").upper()))
-    return out
-
-
-def next_version(kind, rev, variant, taken):
+def next_rev(det, rev):
     """Always one past the highest in use, so a number is never handed out twice."""
-    taken = set(taken) | {(rev, variant)}
-    if kind == "rev":
-        return max(r for r, _ in taken) + 1, "A"
-    return rev, next_variant(max((v for r, v in taken if r == rev), key=_variant_key))
+    found = (FOLDER_RE.match(p.name) for p in det.board_dir.iterdir() if p.is_dir())
+    return max([rev] + [int(m.group(1)) for m in found if m]) + 1
 
 
-def is_complete(det):
-    """True if the project is in a folder with both rev and variant, such as rev0A."""
-    folder = FOLDER_RE.match(det.project_dir.name)
-    return bool(folder and folder.group(2))
-
-
-def existing_first_version(det, rev, variant):
-    """Project file of the version an incomplete project already became, if any."""
-    if is_complete(det):
+def existing_first(det, rev):
+    """Project file of the revision an incomplete project already became, if any."""
+    if det.complete:
         return None
-    files = sorted((det.board_dir / folder_name(rev, variant)).glob("*.kicad_pro"))
-    named = [f for f in files if f.stem.lower().endswith(folder_name(rev, variant).lower())]
+    files = sorted((det.board_dir / folder_name(rev)).glob("*.kicad_pro"))
+    named = [f for f in files if f.stem.lower().endswith(" " + folder_name(rev))]
     return (named or files or [None])[0]
 
 
@@ -376,7 +340,7 @@ def sheet_files(project_dir, stem):
 class Plan:
     """Everything that will happen, worked out before anything is written."""
 
-    def __init__(self, det, kind, board, rev, variant):
+    def __init__(self, det, board, rev):
         board = board.strip()
         if ILLEGAL_RE.search(board) or board.endswith("."):
             raise BoardManagerError("The board name contains characters Windows doesn't allow "
@@ -385,34 +349,19 @@ class Plan:
             raise BoardManagerError("The board name must look like:\nPCB-0001 - Stepper driver")
         if not re.match(r"^\d+$", str(rev).strip()):
             raise BoardManagerError("The revision must be a number, such as 0.")
-        if not re.match(r"^[A-Za-z]{1,2}$", variant.strip()):
-            raise BoardManagerError("The variant must be a letter, such as A.")
-        self.det, self.kind, self.board = det, kind, board
-        self.source = (int(rev), variant.strip().upper())
-        taken = existing_versions(det.board_dir)
-        self.target = next_version(kind, self.source[0], self.source[1], taken)
-
-        # A project without rev/variant in its names can only become rev0A. The
-        # next revs and variants are always created from there.
-        self.first = not is_complete(det)
-        if self.first:
-            self.target = self.source
+        self.det, self.board = det, board
+        # A project that isn't in a revN folder yet can only become that
+        # revision. Further revisions are always created from there.
+        self.first = not det.complete
+        self.target = int(rev) if self.first else next_rev(det, int(rev))
 
         self.unsaved = unsaved_files(det.project_dir)
         self.sheets, self.outside, self.missing = sheet_files(det.project_dir, det.stem)
-        if self.folder(self.target).exists():
-            raise BoardManagerError("%s already exists. Nothing was changed."
-                                    % self.folder(self.target))
-
-    def stem(self, v):
-        return "%s %s" % (self.board, folder_name(*v))
-
-    def folder(self, v):
-        return self.det.board_dir / folder_name(*v)
-
-    def project_file(self, v=None):
-        v = v or self.target
-        return self.folder(v) / (self.stem(v) + ".kicad_pro")
+        self.stem = "%s %s" % (board, folder_name(self.target))
+        self.folder = det.board_dir / folder_name(self.target)
+        self.project_file = self.folder / (self.stem + ".kicad_pro")
+        if self.folder.exists():
+            raise BoardManagerError("%s already exists. Nothing was changed." % self.folder)
 
 
 def unsaved_files(project_dir):
@@ -438,7 +387,7 @@ def _ignore(det):
             if os.path.isdir(os.path.join(folder, n)):
                 if (n.lower() in SKIP_DIRS or n.lower().endswith("-backups")
                         or n.startswith(".bm-tmp-")
-                        or (top and not det.in_rev_folder and FOLDER_RE.match(n))):
+                        or (top and det.board_dir == det.project_dir and FOLDER_RE.match(n))):
                     skip.add(n)
             elif SKIP_FILE_RE.match(n) or n == RECORD_FILE:
                 skip.add(n)
@@ -446,9 +395,8 @@ def _ignore(det):
     return ignore
 
 
-def _build(plan, version, tmp, notes):
-    det, old, new = plan.det, plan.det.stem, plan.stem(version)
-    rev = label(*version)
+def _build(plan, tmp, notes):
+    det, old, new, rev = plan.det, plan.det.stem, plan.stem, str(plan.target)
     shutil.copytree(det.project_dir, tmp, ignore=_ignore(det), dirs_exist_ok=True)
 
     base = det.project_dir.resolve()
@@ -489,7 +437,7 @@ def _build(plan, version, tmp, notes):
             p.rename(p.with_name(new + p.name[len(old):]))
 
     write_text(tmp / RECORD_FILE, json.dumps({
-        "board": plan.board, "revision": version[0], "variant": version[1],
+        "board": plan.board, "revision": plan.target,
         "created_from": det.project_dir.name, "created_from_project": old,
         "created": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "board_manager": VERSION}, indent=2, ensure_ascii=False) + "\n")
@@ -543,10 +491,10 @@ def execute(plan):
     notes = []
     # Not tempfile.mkdtemp: on Windows it gives the folder private permissions.
     tmp = plan.det.board_dir / (".bm-tmp-" + uuid.uuid4().hex[:12])
-    final = plan.folder(plan.target)
+    final = plan.folder
     try:
         tmp.mkdir()
-        _build(plan, plan.target, tmp, notes)
+        _build(plan, tmp, notes)
         shutil.copystat(plan.det.project_dir, tmp)
         if final.exists():
             raise BoardManagerError("%s already exists." % final)
