@@ -17,10 +17,11 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import core, partlist
+from . import core
 
 EXPORT_DIR = "export"
 VARIANT_RE = re.compile(r"^[A-Z]{1,2}$")
+PART_ID_RE = re.compile(r"^P-\d{4,}$")
 SHOPS = ("TME", "Mouser")       # every other distributor goes to "other"
 
 # Accepted spellings of the part fields, compared without case and punctuation.
@@ -159,6 +160,27 @@ def group_parts(parts, keys):
     return lines
 
 
+def check_ids(parts):
+    """Warnings about the Part ID fields, which come from the library symbols."""
+    out, numbers, ids = [], {}, {}
+    missing = [p["reference"] for p in parts if p["part_number"] and not p["part_id"]]
+    if missing:
+        out.append("No part ID: %s" % ", ".join(missing))
+    for p in parts:
+        part_id, number = p["part_id"], p["part_number"]
+        if part_id and not PART_ID_RE.match(part_id):
+            out.append("%s: \"%s\" is not a part ID such as P-0001." % (p["reference"], part_id))
+        elif part_id and number:
+            numbers.setdefault(part_id, {})[number.lower()] = number
+            ids.setdefault(number.lower(), {})[part_id] = number
+    # Alternatives may share an ID, so this is only something to look at.
+    out += ["%s is used for different part numbers: %s" % (i, ", ".join(n.values()))
+            for i, n in numbers.items() if len(n) > 1]
+    out += ["%s has different part IDs: %s" % (list(i.values())[0], ", ".join(i))
+            for i in ids.values() if len(i) > 1]
+    return out
+
+
 def shop_of(distributor):
     for shop in SHOPS:
         if shop.lower() in distributor.lower().split() or distributor.lower().startswith(shop.lower()):
@@ -206,9 +228,7 @@ class Export:
         for f in (self.sch, self.pcb):
             if not f.is_file():
                 raise ExportError("%s was not found." % f.name)
-        # Next to the board folders, so that all projects share it.
-        self.parts_file = det.board_dir.parent / partlist.FILE_NAME
-        self.warnings, self.checks, self.used, self.new_parts = [], {}, {}, ""
+        self.warnings, self.checks, self.used = [], {}, {}
 
     # Each step may add warnings; only missing parts lists or gerbers stop the export.
 
@@ -274,26 +294,22 @@ class Export:
             raise ExportError("KiCad could not create the parts list:\n%s" % _tail(text))
         parts = read_parts(path.read_text(encoding="utf-8-sig"))
         fitted = [p for p in parts if p["fitted"]]
-        ids = partlist.PartList(self.parts_file)
-        ids.assign(fitted)
-        ids.save()
-        self.warnings += ids.warnings
-        self.new_parts = ids.summary()
         self.unfitted = [p["reference"] for p in parts if not p["fitted"]]
-        self.lines = group_parts(fitted, ("part_number", "distributor", "value", "footprint"))
+        self.lines = group_parts(fitted, ("part_id", "part_number", "distributor", "value", "footprint"))
         write_bom(self.out / (self.name + "_BOM_full.csv"), self.lines)
         shops = {}
         for p in fitted:
             shops.setdefault(shop_of(p["distributor"]), []).append(p)
         for shop, members in sorted(shops.items()):
             write_bom(self.out / ("%s_BOM_%s.csv" % (self.name, shop)),
-                      group_parts(members, ("part_number", "distributor")))
+                      group_parts(members, ("part_id", "part_number", "distributor")))
         if not fitted:
             self.warnings.append("The parts list is empty.")
         for key, label in (("part_number", "part number"), ("distributor", "distributor")):
             refs = [p["reference"] for p in fitted if not p[key]]
             if refs and key in self.fields:
                 self.warnings.append("No %s: %s" % (label, ", ".join(refs)))
+        self.warnings += check_ids(fitted)
 
     def gerbers(self):
         # The bare board is the same for every variant, so its name has no letter.

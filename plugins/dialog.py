@@ -117,8 +117,6 @@ class BoardManagerDialog(wx.Dialog):
             self._message("The export failed.\n\n" + state["error"], wx.OK | wx.ICON_ERROR)
             return
         text = "Exported %s" % job.zip_path.name
-        if job.new_parts:
-            text += "\n\n" + job.new_parts
         if job.warnings:
             text += "\n\nPlease check:\n" + "\n".join("  - " + w for w in job.warnings)
         self._message(text, wx.OK | (wx.ICON_WARNING if job.warnings else wx.ICON_INFORMATION))

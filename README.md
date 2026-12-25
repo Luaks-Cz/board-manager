@@ -9,7 +9,6 @@ A KiCad 10 plugin that creates new revisions of a board and exports them for man
 ```
 kicad_projects/
   new-pcb-project.bat
-  parts.csv    internal part IDs, created by the first export
   PCB-0001 - Stepper driver TMC5240/
     rev0/
       PCB-0001 - Stepper driver TMC5240 rev0.kicad_pro
@@ -57,17 +56,13 @@ Click Board Manager in the PCB editor, then **Export for manufacturing**. It exp
 | `manifest.json` | All parts, checks, warnings and file hashes, for other programs |
 
 - The parts lists use the symbol fields `Part No.`, `Distributor` and `Link`.
-- Every part number gets an internal ID, see below.
+- The internal part ID comes from the symbol field `Part ID`, see below.
 - Variant names must be one or two capital letters, such as `B`.
 - ERC and DRC problems and missing part numbers are shown and noted in the manifest, but don't stop the export.
 
 ## Part IDs
 
-`parts.csv`, next to the board folders, gives every part number an ID such as `P-0001`. An export adds part numbers it hasn't seen before and never changes existing rows. The IDs are in all parts lists and in the manifest.
-
-- **Alternatives:** add a row with the same ID and the other part number.
-- **Symbols** can have a `Part ID` field, but don't need one. The part number decides; the export warns if the field disagrees with `parts.csv`.
-- Don't reuse IDs or delete rows. Close the file in Excel before exporting.
+Every library symbol has a `Part ID` field with a running number such as `P-0001`. Interchangeable parts share an ID. The export only copies the IDs into the parts lists and the manifest. It warns about parts without an ID, and about IDs and part numbers that don't match each other.
 
 ## Title stamp
 
@@ -78,7 +73,7 @@ New projects and revisions have the text variables `BOARD` and `BOARD_REV`, and 
 | Path | Purpose |
 |---|---|
 | `plugins/core.py` | Naming, copying and file updates, with no KiCad dependency |
-| `plugins/export.py`, `partlist.py` | Export for manufacturing, and part IDs |
+| `plugins/export.py` | Export for manufacturing |
 | `plugins/dialog.py`, `launcher.py` | The window, and opening projects in KiCad |
 | `plugins/action.py` | Toolbar button; must be replaced for KiCad 11 |
 | `plugins/stamps/` | The drawing sheets, also used for new projects |

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 package = types.ModuleType("board_manager")     # avoids __init__.py, which needs KiCad
 package.__path__ = [str(ROOT / "plugins")]
 sys.modules["board_manager"] = package
-from board_manager import core, export, partlist  # noqa: E402
+from board_manager import core, export  # noqa: E402
 
 PLUGINS = os.environ.get("BM_KICAD_PLUGINS")
 BOARD = "PCB-0009 - Řídicí deska"
@@ -23,10 +23,10 @@ STEM = BOARD + " rev0"
 ROOT_ID = "11111111-0000-4000-8000-000000000001"
 
 
-def symbol(n, value, part, shop, variant=""):
+def symbol(n, value, part, shop, part_id, variant=""):
     uid = "22222222-0000-4000-8000-00000000000%d" % n
     fields = (("Reference", "R%d" % n), ("Value", value), ("Footprint", "Test:R"), ("Datasheet", ""),
-              ("Description", ""), ("Part No.", part), ("Distributor", shop), ("Link", ""))
+              ("Description", ""), ("Part No.", part), ("Distributor", shop), ("Link", ""), ("Part ID", part_id))
     props = " ".join('(property "%s" "%s" (at %d 50 0) (effects (font (size 1.27 1.27))))'
                      % (k, v, n * 30) for k, v in fields)
     return ('(symbol (lib_id "Test:R") (at %d 50 0) (unit 1) (body_style 1) (exclude_from_sim no) '
@@ -62,11 +62,12 @@ def make_board(root):
            '(property "Value" "R" (at 0 0 0) (effects (font (size 1.27 1.27)))) '
            '(symbol "R_1_1" (pin passive line (at 0 5 270) (length 2.54) '
            '(name "" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27))))))))')
-    parts = [symbol(1, "10k", "RES-10K", "Mouser",
+    parts = [symbol(1, "10k", "RES-10K", "Mouser", "P-0001",
                     '(variant (name "B") (field (name "Value") (value "22k")) '
-                    '(field (name "Part No.") (value "RES-22K")))'),
-             symbol(2, "1k", "RES-1K ", "TME", '(variant (name "B") (dnp yes))'),
-             symbol(3, "1k", "RES-1K", "TME"), symbol(4, "5k", "", "")]
+                    '(field (name "Part No.") (value "RES-22K")) '
+                    '(field (name "Part ID") (value "P-0003")))'),
+             symbol(2, "1k", "RES-1K ", "TME", "P-0002", '(variant (name "B") (dnp yes))'),
+             symbol(3, "1k", "RES-1K", "TME", "P-0002"), symbol(4, "5k", "", "", "")]
     sch = block("schematic").replace("(lib_symbols)", lib + " " + " ".join(parts))
     feet = [footprint(1, "10k", "RES-10K", '(variant (name "B") (field (name "Value") (value "22k")) '
                       '(field (name "Part No.") (value "RES-22K")))'),
@@ -105,64 +106,22 @@ class PartsTest(unittest.TestCase):
         self.assertEqual([export.shop_of(d) for d in ("mouser", "TME", "Mouser CZ", "LCSC", "")],
                          ["Mouser", "TME", "Mouser", "other", "other"])
 
+    def test_part_ids(self):
+        def check(*parts):
+            return export.check_ids([dict(reference="R%d" % i, part_id=pid, part_number=n)
+                                     for i, (pid, n) in enumerate(parts, 1)])
+        self.assertEqual(check(("P-0001", "A"), ("P-0001", "a"), ("P-0002", "B"), ("", "")), [])
+        self.assertEqual(check(("", "A"), ("P-0001", "B"), ("", "C")), ["No part ID: R1, R3"])
+        self.assertEqual(len(check(("P1", "A"))), 1)
+        self.assertEqual(len(check(("P-0001", "A"), ("P-0001", "B"))), 1)
+        self.assertEqual(len(check(("P-0001", "A"), ("P-0002", "A"))), 1)
+
     def test_variant_names(self):
         for good in ("", "B", "AB"):
             export.check_variant(good)
         for bad in ("b", "24V", "Variant 1", "ABC", "B/"):
             with self.assertRaises(export.ExportError):
                 export.check_variant(bad)
-
-
-class PartListTest(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.path = Path(tmp.name) / "parts.csv"
-
-    def assign(self, *parts):
-        ids = partlist.PartList(self.path)
-        parts = [dict(reference="R%d" % i, part_number=n, part_id=pid, value="v", footprint="f",
-                      distributor="", link="") for i, (n, pid) in enumerate(parts, 1)]
-        ids.assign(parts)
-        ids.save()
-        return [p["part_id"] for p in parts], ids
-
-    def test_ids_are_stable(self):
-        self.assertEqual(self.assign(("A", ""), ("B", ""), ("a ", ""), ("", ""))[0],
-                         ["P-0001", "P-0002", "P-0001", ""])
-        first = self.path.read_bytes()
-        self.assertEqual(self.assign(("B", ""))[0], ["P-0002"])
-        self.assertEqual(self.path.read_bytes(), first)
-        got, ids = self.assign(("C", ""), ("A", ""))
-        self.assertEqual(got, ["P-0003", "P-0001"])
-        self.assertTrue(self.path.read_bytes().startswith(first))
-        self.assertIn("1 new part(s)", ids.summary())
-
-    def test_alternatives_and_excel(self):
-        # As Excel in Czech saves it, with an own column and no line end.
-        self.path.write_bytes("Part number;ID;Poznámka\r\nA;P-0007;běžný\r\nB;p-0007;".encode("cp1250"))
-        self.assertEqual(self.assign(("B", ""), ("NEW;X", ""))[0], ["P-0007", "P-0008"])
-        text = self.path.read_text(encoding="utf-8-sig")
-        self.assertIn("běžný", text)
-        self.assertTrue(text.endswith('"NEW;X";P-0008;\n'), text)
-
-    def test_ids_in_symbols(self):
-        got, ids = self.assign(("A", "P-0005"), ("B", ""), ("C", "P-0005"), ("D", "junk"))
-        self.assertEqual(got, ["P-0005", "P-0006", "P-0007", "P-0008"])
-        self.assertEqual(len(ids.warnings), 2)      # C and D
-        self.assertEqual(self.assign(("", "P-0005"), ("", "P-0099"))[0], ["P-0005", ""])
-
-    def test_bad_file_is_not_touched(self):
-        for text in ("Name;Part number\nx;A\n", "ID;Part number\n12;A\n", "ID;Part number\n;A\n"):
-            self.path.write_text(text)
-            with self.assertRaises(core.BoardManagerError):
-                self.assign(("B", ""))
-            self.assertEqual(self.path.read_text(), text)
-
-    def test_double_part_number(self):
-        self.path.write_text("ID;Part number\nP-0001;A\nP-0002;A\n")
-        got, ids = self.assign(("A", ""))
-        self.assertEqual((got, len(ids.warnings)), (["P-0001"], 1))
 
 
 @unittest.skipUnless(PLUGINS, "needs KiCad 10")
@@ -202,11 +161,10 @@ class FullExportTest(unittest.TestCase):
         manifest = json.loads(files["manifest.json"])
         self.assertEqual(manifest["not_fitted"], unfitted)
         self.assertEqual(manifest["gerbers_made_by"], "Fabrication Toolkit")
-        self.assertEqual([p["part_id"] for p in manifest["parts"]], ["P-0001", "P-0002", ""])
-        self.assertIn(b"P-0001", files[name + "_BOM_Mouser.csv"])
-        listed = job.parts_file.read_text(encoding="utf-8-sig").splitlines()
-        self.assertEqual([row.split(";")[:2] for row in listed[1:]],
-                         [["P-0001", mouser[0][0]], ["P-0002", "RES-1K"]])
+        first = "P-0003" if variant else "P-0001"
+        self.assertEqual([p["part_id"] for p in manifest["parts"]], [first, "P-0002", ""])
+        self.assertIn(first.encode(), files[name + "_BOM_Mouser.csv"])
+        self.assertEqual([w for w in job.warnings if "part ID" in w], [])
         placed = files[name + "_placement.csv"].decode()
         self.assertEqual([r for r in ("R1", "R2", "R3", "R4") if r not in placed], unfitted)
         self.assertEqual("22k" in placed, variant == "B")
