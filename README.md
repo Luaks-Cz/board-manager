@@ -62,7 +62,7 @@ Click Board Manager in the PCB editor, then **Export for manufacturing**. It exp
 
 ## Part IDs
 
-Every library symbol has a `Part ID` field with a running number such as `P-0001`. Interchangeable parts share an ID. The export only copies the IDs into the parts lists and the manifest. It warns about parts without an ID, and about IDs and part numbers that don't match each other.
+Every library symbol has a `Part ID` field with a running number such as `P-0001`. Interchangeable parts share an ID. The export only copies the IDs into the parts lists, the interactive BOM and the manifest. It warns about parts without an ID, and about IDs and part numbers that don't match each other.
 
 ## Title stamp
 
