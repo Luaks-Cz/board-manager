@@ -124,7 +124,8 @@ class FullExportTest(unittest.TestCase):
         before = {p.name: p.read_bytes() for p in pcb.parent.iterdir()}
         job = export.Export(core.detect(pcb), variant, export.Tools(plugin_dirs))
         path = job.run(lambda i, text: print(" ", text, flush=True))
-        self.assertEqual(before, {p.name: p.read_bytes() for p in pcb.parent.iterdir() if p.is_file()})
+        after = {p.name: p.read_bytes() for p in pcb.parent.iterdir() if p.is_file()}
+        self.assertEqual([n for n in {**before, **after} if before.get(n) != after.get(n)], [])
         with zipfile.ZipFile(path) as z:
             files = {n: z.read(n) for n in z.namelist()}
         keep = os.environ.get("BM_KEEP")

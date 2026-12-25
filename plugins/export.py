@@ -213,6 +213,14 @@ class Export:
             args[-1:-1] = ["--variant", self.variant]
         return _run(args)
 
+    def copy_board(self, folder):
+        """The Python tools write next to the board, so they get a copy."""
+        work = self.tmp / folder
+        work.mkdir()
+        for ext in (".kicad_pcb", ".kicad_pro"):
+            shutil.copy(self.det.project_dir / (self.det.stem + ext), work)
+        return work / self.pcb.name
+
     def optional(self, what, path, result):
         if not path.is_file():
             self.warnings.append("%s is missing: %s" % (what, _tail(result[1])))
@@ -270,15 +278,10 @@ class Export:
         name = "%s_%s_gerbers" % (self.number, core.folder_name(self.rev))
         target = self.out / (name + ".zip")
         if self.tools.toolkit:
-            # On a copy, because the toolkit writes next to the board and changes settings.
-            work = self.tmp / "jlc"
-            work.mkdir()
-            for ext in (".kicad_pcb", ".kicad_pro"):
-                shutil.copy(self.det.project_dir / (self.det.stem + ext), work / ("board" + ext))
-            _, text = _run([self.tools.python, "-m", self.tools.toolkit.name + ".cli", "-p",
-                            work / "board.kicad_pcb", "-f", "-nI", "-aN", name],
-                           cwd=self.tools.toolkit.parent)
-            made = work / "production" / (name + ".zip")
+            pcb = self.copy_board("jlc")
+            _, text = _run([self.tools.python, "-m", self.tools.toolkit.name + ".cli", "-p", pcb,
+                            "-f", "-nI", "-aN", name], cwd=self.tools.toolkit.parent)
+            made = pcb.parent / "production" / (name + ".zip")
             if made.is_file() and zipfile.is_zipfile(made):
                 shutil.copy(made, target)
                 self.used["gerbers"] = "Fabrication Toolkit"
@@ -325,19 +328,19 @@ class Export:
             self.warnings.append("%s is missing: this version doesn't know KiCad variants. Update "
                                  "Interactive Html Bom to 2.13 or newer." % what)
             return
-        pcb = core.read_text(self.pcb)
+        pcb, text = self.copy_board("ibom"), core.read_text(self.pcb)
         shown = ["Value", "Footprint"] + [
             self.fields[k] for k in ("part_number",)
-            if k in self.fields and core.quote(self.fields[k]) in pcb]
+            if k in self.fields and core.quote(self.fields[k]) in text]
         name = self.name + "_ibom"
         args = [self.tools.python, folder / "generate_interactive_bom.py", "--no-browser",
                 "--dest-dir", self.out, "--name-format", name, "--include-tracks", "--include-nets",
                 "--highlight-pin1", "all", "--checkboxes", "Sourced,Placed",
-                "--extra-data-file", self.pcb, "--show-fields", ",".join(shown),
+                "--extra-data-file", pcb, "--show-fields", ",".join(shown),
                 "--group-fields", ",".join(shown), "--dnp-field", "kicad_dnp"]
         if self.variant:
             args += ["--kicad-variant", self.variant]
-        result = _run(args + [self.pcb], env={"INTERACTIVE_HTML_BOM_NO_DISPLAY": "1"})
+        result = _run(args + [pcb], env={"INTERACTIVE_HTML_BOM_NO_DISPLAY": "1"})
         self.optional(what, self.out / (name + ".html"), result)
 
     def model(self):
