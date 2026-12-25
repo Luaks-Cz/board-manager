@@ -28,6 +28,7 @@ SHOPS = ("TME", "Mouser")       # every other distributor goes to "other"
 # Accepted spellings of the part fields, compared without case and punctuation.
 FIELD_NAMES = {
     "part_number": ("partno", "partnumber", "mpn", "manufacturerpartnumber", "manufacturerpartno"),
+    "manufacturer": ("manufacturer", "mfr"),
     "distributor": ("distributor", "supplier"),
     "link": ("link", "url"),
     "part_id": ("partid",),
@@ -188,8 +189,9 @@ def shop_of(distributor):
     return "other"
 
 
-COLUMNS = (("Part number", "part_number"), ("Quantity", "quantity"), ("ID", "part_id"),
-           ("Value", "value"), ("References", "references"), ("Distributor", "distributor"),
+COLUMNS = (("Part number", "part_number"), ("Manufacturer", "manufacturer"),
+           ("Quantity", "quantity"), ("ID", "part_id"), ("Value", "value"),
+           ("References", "references"), ("Distributor", "distributor"),
            ("Footprint", "footprint"), ("Link", "link"))
 
 
@@ -300,7 +302,8 @@ class Export:
                       group_parts(members, ("part_id", "part_number", "distributor")))
         if not fitted:
             self.warnings.append("The parts list is empty.")
-        for key, label in (("part_number", "part number"), ("distributor", "distributor")):
+        for key, label in (("part_number", "part number"), ("manufacturer", "manufacturer"),
+                           ("distributor", "distributor")):
             refs = [p["reference"] for p in fitted if not p[key]]
             if key not in self.fields:
                 self.warnings.append("No %s field was found in the schematic." % label)

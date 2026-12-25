@@ -20,7 +20,8 @@ ROOT_ID = "11111111-0000-4000-8000-000000000001"
 def symbol(n, value, part, shop, part_id, variant=""):
     uid = "22222222-0000-4000-8000-00000000000%d" % n
     fields = (("Reference", "R%d" % n), ("Value", value), ("Footprint", "Test:R"), ("Datasheet", ""),
-              ("Description", ""), ("Part No.", part), ("Distributor", shop), ("Link", ""), ("Part ID", part_id))
+              ("Description", ""), ("Part No.", part), ("Distributor", shop), ("Link", ""), ("Part ID", part_id),
+              ("Manufacturer", "YAGEO" if part else ""))
     props = " ".join('(property "%s" "%s" (at %d 50 0) (effects (font (size 1.27 1.27))))'
                      % (k, v, n * 30) for k, v in fields)
     return ('(symbol (lib_id "Test:R") (at %d 50 0) (unit 1) (body_style 1) (exclude_from_sim no) '
@@ -157,6 +158,10 @@ class FullExportTest(unittest.TestCase):
         manifest = json.loads(files["manifest.json"])
         self.assertEqual(manifest["not_fitted"], unfitted)
         self.assertEqual(manifest["gerbers_made_by"], "Fabrication Toolkit")
+        self.assertEqual([p["manufacturer"] for p in manifest["parts"]], ["YAGEO", "YAGEO", ""])
+        for bom in ("full", "Mouser", "TME"):
+            self.assertIn(b"YAGEO", files["%s_BOM_%s.csv" % (name, bom)])
+        self.assertNotIn(b"YAGEO", files[name + "_ibom.html"])
         first = "P-0003" if variant else "P-0001"
         self.assertEqual([p["part_id"] for p in manifest["parts"]], [first, "P-0002", ""])
         self.assertIn(first.encode(), files[name + "_BOM_Mouser.csv"])
