@@ -1,5 +1,6 @@
 """KiCad 10 toolbar button. The only file tied to KiCad's plugin interface."""
 import os
+import sys
 import traceback
 
 import pcbnew
@@ -17,6 +18,12 @@ class BoardManagerAction(pcbnew.ActionPlugin):
         self.dark_icon_file_name = icon
 
     def Run(self):
+        # Load the files as they are on disk now, so an update installed while
+        # KiCad is open works without a restart.
+        for name in ("core", "launcher", "dialog"):
+            sys.modules.pop("%s.%s" % (__package__, name), None)
+            if hasattr(sys.modules[__package__], name):
+                delattr(sys.modules[__package__], name)
         from . import core
         from .dialog import BoardManagerDialog
         parent = next((w for w in wx.GetTopLevelWindows()

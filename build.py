@@ -1,6 +1,6 @@
-"""Build the plugin zip and the files KiCad needs to offer it as an update.
+"""Build the plugin zip, the new-project file and the files KiCad needs to offer it as an update.
 
-python build.py                 -> dist/board-manager-<version>.zip
+python build.py                 -> dist/board-manager-<version>.zip, dist/new-pcb-project.bat
 python build.py OWNER/REPO      -> also packages.json and repository.json
 """
 import hashlib
@@ -27,6 +27,16 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for p in files:
         z.write(p, p.relative_to(root).as_posix())
 print("Built", out)
+
+# One self-contained file for Windows: script and stamps inside a .bat.
+script = (root / "new_project" / "new_project.ps1").read_text(encoding="ascii")
+for mark, stamp in (("{{SCH_STAMP}}", "sch"), ("{{PCB_STAMP}}", "pcb")):
+    text = (root / "plugins" / "stamps" / ("board_manager_%s.kicad_wks" % stamp)).read_text(encoding="ascii")
+    script = script.replace(mark, text.rstrip("\n"))
+bat = dist / "new-pcb-project.bat"
+header = (root / "new_project" / "header.bat").read_text(encoding="ascii")
+bat.write_bytes((header + script).replace("\n", "\r\n").encode("ascii"))
+print("Built", bat)
 
 if len(sys.argv) > 1:
     base = "https://github.com/%s/releases/download/v%s/" % (sys.argv[1], version)
