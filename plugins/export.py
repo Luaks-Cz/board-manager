@@ -293,14 +293,15 @@ class Export:
         if self.tools.toolkit:
             pcb = self.copy_board("jlc")
             _, text = _run([self.tools.python, "-m", self.tools.toolkit.name + ".cli", "-p", pcb,
-                            "-f", "-nI", "-aN", name], cwd=self.tools.toolkit.parent)
-            made = pcb.parent / "production" / (name + ".zip")
-            if made.is_file() and zipfile.is_zipfile(made):
-                shutil.copy(made, target)
+                            "-f", "-nI"], cwd=self.tools.toolkit.parent)
+            # Its own archive name is used, because -aN crashes up to version 5.3.0.
+            made = list((pcb.parent / "production").glob("*.zip"))
+            if len(made) == 1 and zipfile.is_zipfile(made[0]):
+                shutil.copy(made[0], target)
                 self.used["gerbers"] = "Fabrication Toolkit"
                 return
             self.warnings.append("Fabrication Toolkit failed, so the gerbers were made by KiCad "
-                                 "itself: %s" % _tail(text))
+                                 "itself: %s" % _tail(text).splitlines()[-1])
         else:
             self.warnings.append("Fabrication Toolkit is not installed, so the gerbers were made by "
                                  "KiCad itself.")
