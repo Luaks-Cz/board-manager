@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 package = types.ModuleType("board_manager")     # avoids __init__.py, which needs KiCad
 package.__path__ = [str(ROOT / "plugins")]
 sys.modules["board_manager"] = package
-from board_manager import core, export  # noqa: E402
+from board_manager import core, export, partlist  # noqa: E402
 
 PLUGINS = os.environ.get("BM_KICAD_PLUGINS")
 BOARD = "PCB-0009 - Řídicí deska"
@@ -113,6 +113,58 @@ class PartsTest(unittest.TestCase):
                 export.check_variant(bad)
 
 
+class PartListTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "parts.csv"
+
+    def assign(self, *parts):
+        ids = partlist.PartList(self.path)
+        parts = [dict(reference="R%d" % i, part_number=n, part_id=pid, value="v", footprint="f",
+                      distributor="", link="") for i, (n, pid) in enumerate(parts, 1)]
+        ids.assign(parts)
+        ids.save()
+        return [p["part_id"] for p in parts], ids
+
+    def test_ids_are_stable(self):
+        self.assertEqual(self.assign(("A", ""), ("B", ""), ("a ", ""), ("", ""))[0],
+                         ["P-0001", "P-0002", "P-0001", ""])
+        first = self.path.read_bytes()
+        self.assertEqual(self.assign(("B", ""))[0], ["P-0002"])
+        self.assertEqual(self.path.read_bytes(), first)
+        got, ids = self.assign(("C", ""), ("A", ""))
+        self.assertEqual(got, ["P-0003", "P-0001"])
+        self.assertTrue(self.path.read_bytes().startswith(first))
+        self.assertIn("1 new part(s)", ids.summary())
+
+    def test_alternatives_and_excel(self):
+        # As Excel in Czech saves it, with an own column and no line end.
+        self.path.write_bytes("Part number;ID;Poznámka\r\nA;P-0007;běžný\r\nB;p-0007;".encode("cp1250"))
+        self.assertEqual(self.assign(("B", ""), ("NEW;X", ""))[0], ["P-0007", "P-0008"])
+        text = self.path.read_text(encoding="utf-8-sig")
+        self.assertIn("běžný", text)
+        self.assertTrue(text.endswith('"NEW;X";P-0008;\n'), text)
+
+    def test_ids_in_symbols(self):
+        got, ids = self.assign(("A", "P-0005"), ("B", ""), ("C", "P-0005"), ("D", "junk"))
+        self.assertEqual(got, ["P-0005", "P-0006", "P-0007", "P-0008"])
+        self.assertEqual(len(ids.warnings), 2)      # C and D
+        self.assertEqual(self.assign(("", "P-0005"), ("", "P-0099"))[0], ["P-0005", ""])
+
+    def test_bad_file_is_not_touched(self):
+        for text in ("Name;Part number\nx;A\n", "ID;Part number\n12;A\n", "ID;Part number\n;A\n"):
+            self.path.write_text(text)
+            with self.assertRaises(core.BoardManagerError):
+                self.assign(("B", ""))
+            self.assertEqual(self.path.read_text(), text)
+
+    def test_double_part_number(self):
+        self.path.write_text("ID;Part number\nP-0001;A\nP-0002;A\n")
+        got, ids = self.assign(("A", ""))
+        self.assertEqual((got, len(ids.warnings)), (["P-0001"], 1))
+
+
 @unittest.skipUnless(PLUGINS, "needs KiCad 10")
 class FullExportTest(unittest.TestCase):
     maxDiff = None
@@ -150,6 +202,11 @@ class FullExportTest(unittest.TestCase):
         manifest = json.loads(files["manifest.json"])
         self.assertEqual(manifest["not_fitted"], unfitted)
         self.assertEqual(manifest["gerbers_made_by"], "Fabrication Toolkit")
+        self.assertEqual([p["part_id"] for p in manifest["parts"]], ["P-0001", "P-0002", ""])
+        self.assertIn(b"P-0001", files[name + "_BOM_Mouser.csv"])
+        listed = job.parts_file.read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual([row.split(";")[:2] for row in listed[1:]],
+                         [["P-0001", mouser[0][0]], ["P-0002", "RES-1K"]])
         placed = files[name + "_placement.csv"].decode()
         self.assertEqual([r for r in ("R1", "R2", "R3", "R4") if r not in placed], unfitted)
         self.assertEqual("22k" in placed, variant == "B")

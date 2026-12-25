@@ -20,7 +20,7 @@ class BoardManagerAction(pcbnew.ActionPlugin):
     def Run(self):
         # Load the files as they are on disk now, so an update installed while
         # KiCad is open works without a restart.
-        for name in ("core", "launcher", "export", "dialog"):
+        for name in ("core", "launcher", "partlist", "export", "dialog"):
             sys.modules.pop("%s.%s" % (__package__, name), None)
             if hasattr(sys.modules[__package__], name):
                 delattr(sys.modules[__package__], name)

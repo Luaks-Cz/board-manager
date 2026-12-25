@@ -17,7 +17,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import core
+from . import core, partlist
 
 EXPORT_DIR = "export"
 VARIANT_RE = re.compile(r"^[A-Z]{1,2}$")
@@ -28,6 +28,7 @@ FIELD_NAMES = {
     "part_number": ("partno", "partnumber", "mpn", "manufacturerpartnumber", "manufacturerpartno"),
     "distributor": ("distributor", "supplier"),
     "link": ("link", "url"),
+    "part_id": ("partid",),
 }
 
 
@@ -165,7 +166,8 @@ def shop_of(distributor):
     return "other"
 
 
-COLUMNS = (("Part number", "part_number"), ("Quantity", "quantity"), ("Value", "value"),
+COLUMNS = (("Part number", "part_number"), ("Quantity", "quantity"), ("ID", "part_id"),
+           ("Value", "value"),
            ("References", "references"), ("Distributor", "distributor"), ("Footprint", "footprint"),
            ("Link", "link"))
 
@@ -204,7 +206,9 @@ class Export:
         for f in (self.sch, self.pcb):
             if not f.is_file():
                 raise ExportError("%s was not found." % f.name)
-        self.warnings, self.checks, self.used = [], {}, {}
+        # Next to the board folders, so that all projects share it.
+        self.parts_file = det.board_dir.parent / partlist.FILE_NAME
+        self.warnings, self.checks, self.used, self.new_parts = [], {}, {}, ""
 
     # Each step may add warnings; only missing parts lists or gerbers stop the export.
 
@@ -270,6 +274,11 @@ class Export:
             raise ExportError("KiCad could not create the parts list:\n%s" % _tail(text))
         parts = read_parts(path.read_text(encoding="utf-8-sig"))
         fitted = [p for p in parts if p["fitted"]]
+        ids = partlist.PartList(self.parts_file)
+        ids.assign(fitted)
+        ids.save()
+        self.warnings += ids.warnings
+        self.new_parts = ids.summary()
         self.unfitted = [p["reference"] for p in parts if not p["fitted"]]
         self.lines = group_parts(fitted, ("part_number", "distributor", "value", "footprint"))
         write_bom(self.out / (self.name + "_BOM_full.csv"), self.lines)
