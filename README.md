@@ -2,8 +2,6 @@
 
 A KiCad 10 plugin that creates new revisions of a board and exports them for manufacturing, plus a small Windows file that starts new projects. Both enforce one naming scheme.
 
-**Status:** early test version. Try it on a copy of your projects first.
-
 ## Naming
 
 ```
@@ -37,7 +35,7 @@ Save the schematic and PCB, open the board in the PCB editor and click the Board
 
 - Copies the project into the next free `revN` folder and renames its files
 - Updates KiCad's references, the title and the revision on every page
-- Leaves out backups, autosaves, lock files and the `production` folder
+- Leaves out backups, autosaves, lock files and the `production` and `export` folders
 - Never changes the original project or overwrites an existing folder
 
 A project that isn't in a `revN` folder yet, such as `rev0A` from an older version, is first copied into one.
@@ -55,14 +53,14 @@ Click Board Manager in the PCB editor, then **Export for manufacturing**. It exp
 | `_ERC.rpt`, `_DRC.rpt` | KiCad |
 | `manifest.json` | All parts, checks, warnings and file hashes, for other programs |
 
-- The parts lists use the symbol fields `Part No.`, `Distributor` and `Link`.
-- The internal part ID comes from the symbol field `Part ID`, see below.
+- The parts lists use the symbol fields `Part ID`, `Part No.`, `Distributor` and `Link`.
+- Only saved work is exported. Run **Update PCB from Schematic** and save both first.
 - Variant names must be one or two capital letters, such as `B`.
 - ERC and DRC problems and missing part numbers are shown and noted in the manifest, but don't stop the export.
 
 ## Part IDs
 
-Every library symbol has a `Part ID` field with a running number such as `P-0001`. Interchangeable parts share an ID. The export only copies the IDs into the parts lists, the interactive BOM and the manifest. It warns about parts without an ID, and about IDs and part numbers that don't match each other.
+Every library symbol of a real part has a `Part ID` field with a running number such as `P-0001`, which is never reused. Interchangeable parts share an ID. The export only copies the IDs into the parts lists, the interactive BOM and the manifest. It warns about parts without an ID, and about IDs and part numbers that don't match each other.
 
 ## Title stamp
 
@@ -72,9 +70,10 @@ New projects and revisions have the text variables `BOARD` and `BOARD_REV`, and 
 
 | Path | Purpose |
 |---|---|
-| `plugins/core.py` | Naming, copying and file updates, with no KiCad dependency |
+| `plugins/core.py` | Naming, and copying a project into a new revision |
+| `plugins/kicad_files.py` | Reading and editing KiCad files |
 | `plugins/export.py` | Export for manufacturing |
-| `plugins/dialog.py`, `launcher.py` | The window, and opening projects in KiCad |
+| `plugins/dialog.py`, `launcher.py` | The window, and starting other programs |
 | `plugins/action.py` | Toolbar button; must be replaced for KiCad 11 |
 | `plugins/stamps/` | The drawing sheets, also used for new projects |
 | `new_project/` | Source of `new-pcb-project.bat` |

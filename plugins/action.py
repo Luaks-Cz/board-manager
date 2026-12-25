@@ -11,7 +11,7 @@ class BoardManagerAction(pcbnew.ActionPlugin):
     def defaults(self):
         self.name = "Board Manager"
         self.category = "Project management"
-        self.description = "Create a new revision of the open board"
+        self.description = "Create a new revision of the open board or export it for manufacturing"
         self.show_toolbar_button = True
         icon = os.path.join(os.path.dirname(__file__), "icon.png")
         self.icon_file_name = icon
@@ -20,19 +20,20 @@ class BoardManagerAction(pcbnew.ActionPlugin):
     def Run(self):
         # Load the files as they are on disk now, so an update installed while
         # KiCad is open works without a restart.
-        for name in ("core", "launcher", "export", "dialog"):
-            sys.modules.pop("%s.%s" % (__package__, name), None)
-            if hasattr(sys.modules[__package__], name):
-                delattr(sys.modules[__package__], name)
+        prefix = __package__ + "."
+        for name in [m for m in sys.modules if m.startswith(prefix) and m != __name__]:
+            vars(sys.modules[__package__]).pop(name[len(prefix):], None)
+            del sys.modules[name]
         from . import core
         from .dialog import BoardManagerDialog
+        from .kicad_files import BoardManagerError
         parent = next((w for w in wx.GetTopLevelWindows()
                        if w.GetName() == "PcbFrame"), None)
         try:
             board = pcbnew.GetBoard()
             path = board.GetFileName() if board else ""
             if not path:
-                raise core.BoardManagerError("Open and save a board first.")
+                raise BoardManagerError("Open and save a board first.")
             variant = board.GetCurrentVariant() if hasattr(board, "GetCurrentVariant") else ""
             here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             plugin_dirs = [here] + [d for d in getattr(pcbnew, "PLUGIN_DIRECTORIES_SEARCH", None) or []
@@ -41,7 +42,7 @@ class BoardManagerAction(pcbnew.ActionPlugin):
             with BoardManagerDialog(parent, core.detect(path), str(variant), plugin_dirs,
                                     modified) as dlg:
                 dlg.ShowModal()
-        except core.BoardManagerError as e:
+        except BoardManagerError as e:
             wx.MessageBox(str(e), "Board Manager", wx.OK | wx.ICON_ERROR, parent)
         except Exception:
             wx.MessageBox("Something went wrong. Please send this text to the developer:\n\n"

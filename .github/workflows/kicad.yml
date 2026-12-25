@@ -49,4 +49,4 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           kicad-cli version
-          "$PY" -m unittest -v tests/test_export.py
+          "$PY" -m unittest discover -v tests -p test_export.py
