@@ -194,7 +194,8 @@ class Export:
         self.board = det.boards[0]
         self.number = re.match(r"PCB-\d+", self.board).group()
         self.rev = int(det.revs[0])
-        self.name = "%s_%s%s" % (self.number, core.folder_name(self.rev), variant)
+        self.bare = "%s_%s" % (self.number, core.folder_name(self.rev))
+        self.name = self.bare + variant
         self.created = datetime.datetime.now().astimezone()
         self.zip_path = det.project_dir / EXPORT_DIR / (
             "%s_%s.zip" % (self.name, self.created.strftime("%Y-%m-%d")))
@@ -214,12 +215,15 @@ class Export:
         return _run(args)
 
     def copy_board(self, folder):
-        """The Python tools write next to the board, so they get a copy."""
+        """The Python tools write next to the board, so they get a copy.
+
+        They also name files after it, so it gets a short name every shop accepts.
+        """
         work = self.tmp / folder
         work.mkdir()
         for ext in (".kicad_pcb", ".kicad_pro"):
-            shutil.copy(self.det.project_dir / (self.det.stem + ext), work)
-        return work / self.pcb.name
+            shutil.copy(self.det.project_dir / (self.det.stem + ext), work / (self.bare + ext))
+        return work / (self.bare + ".kicad_pcb")
 
     def optional(self, what, path, result):
         if not path.is_file():
@@ -284,7 +288,7 @@ class Export:
 
     def gerbers(self):
         # The bare board is the same for every variant, so its name has no letter.
-        name = "%s_%s_gerbers" % (self.number, core.folder_name(self.rev))
+        name = self.bare + "_gerbers"
         target = self.out / (name + ".zip")
         if self.tools.toolkit:
             pcb = self.copy_board("jlc")
@@ -314,7 +318,7 @@ class Export:
                 raise ExportError("KiCad could not create the gerbers:\n%s" % _tail(text))
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(folder.iterdir()):
-                z.write(f, f.name.replace(self.det.stem, name))
+                z.write(f, f.name.replace(self.det.stem, self.bare))
 
     def pdf(self):
         path = self.out / (self.name + "_schematic.pdf")
@@ -342,7 +346,7 @@ class Export:
             self.fields[k] for k in ("part_number",)
             if k in self.fields and core.quote(self.fields[k]) in text]
         name = self.name + "_ibom"
-        args = [self.tools.python, folder / "generate_interactive_bom.py", "--no-browser",
+        args = [self.tools.python, folder / "generate_interactive_bom.py", "--no-browser", "--no-compression",
                 "--dest-dir", self.out, "--name-format", name, "--include-tracks", "--include-nets",
                 "--highlight-pin1", "all", "--checkboxes", "Sourced,Placed",
                 "--extra-data-file", pcb, "--show-fields", ",".join(shown),

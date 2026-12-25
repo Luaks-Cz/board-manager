@@ -1,6 +1,6 @@
 # Board Manager
 
-A KiCad 10 plugin that creates new revisions of a board, plus a small Windows file that starts new projects. Both enforce one naming scheme.
+A KiCad 10 plugin that creates new revisions of a board and exports them for manufacturing, plus a small Windows file that starts new projects. Both enforce one naming scheme.
 
 **Status:** early test version. Try it on a copy of your projects first.
 
@@ -42,6 +42,23 @@ Save the schematic and PCB, open the board in the PCB editor and click the Board
 
 A project that isn't in a `revN` folder yet, such as `rev0A` from an older version, is first copied into one.
 
+## Export for manufacturing
+
+Click Board Manager in the PCB editor, then **Export for manufacturing**. It exports the variant that is active in the PCB editor into `revN/export/PCB-0001_rev0B_2026-12-25.zip`:
+
+| File | Made by |
+|---|---|
+| `_BOM_full`, `_BOM_TME`, `_BOM_Mouser`, `_BOM_other` (.csv) | KiCad and this plugin |
+| `PCB-0001_rev0_gerbers.zip`, ready to upload to JLC | [Fabrication Toolkit](https://github.com/bennymeg/Fabrication-Toolkit), or KiCad if it isn't installed |
+| `_ibom.html` | [Interactive Html Bom](https://github.com/openscopeproject/InteractiveHtmlBom), 2.13 or newer for variants |
+| `_schematic.pdf`, `_placement.csv`, `.step` | KiCad |
+| `_ERC.rpt`, `_DRC.rpt` | KiCad |
+| `manifest.json` | All parts, checks, warnings and file hashes, for other programs |
+
+- The parts lists use the symbol fields `Part No.`, `Distributor` and `Link`.
+- Variant names must be one or two capital letters, such as `B`.
+- ERC and DRC problems and missing part numbers are shown and noted in the manifest, but don't stop the export.
+
 ## Title stamp
 
 New projects and revisions have the text variables `BOARD` and `BOARD_REV`, and a drawing sheet that shows them with the sheet name and active variant. Sheets added later are covered too. If a project already uses its own drawing sheet, the plugin keeps it.
@@ -51,14 +68,11 @@ New projects and revisions have the text variables `BOARD` and `BOARD_REV`, and 
 | Path | Purpose |
 |---|---|
 | `plugins/core.py` | Naming, copying and file updates, with no KiCad dependency |
+| `plugins/export.py` | Export for manufacturing |
 | `plugins/dialog.py`, `launcher.py` | The window, and opening projects in KiCad |
 | `plugins/action.py` | Toolbar button; must be replaced for KiCad 11 |
 | `plugins/stamps/` | The drawing sheets, also used for new projects |
 | `new_project/` | Source of `new-pcb-project.bat` |
 | `build.py` | Builds everything into `dist/` |
 
-Run the tests with `python -m unittest discover tests`. To release, change the version in both `metadata.json` and `plugins/core.py` and merge to `main`. GitHub then tests, builds and publishes it.
-
-## Planned
-
-- Export a complete manufacturing zip (BOMs, schematic PDF, iBOM, STEP, JLC files)
+Run the tests with `python -m unittest discover tests`. To release, change the version in both `metadata.json` and `plugins/core.py` and merge to `main`. GitHub then tests, builds and publishes it. Pull requests also run a complete export with the real KiCad 10 on Windows and Linux.

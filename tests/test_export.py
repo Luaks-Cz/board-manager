@@ -130,9 +130,6 @@ class FullExportTest(unittest.TestCase):
         self.assertEqual([n for n in {**before, **after} if before.get(n) != after.get(n)], [])
         with zipfile.ZipFile(path) as z:
             files = {n: z.read(n) for n in z.namelist()}
-        keep = os.environ.get("BM_KEEP")
-        if keep:
-            Path(keep, path.name).write_bytes(path.read_bytes())
         print(json.dumps(json.loads(files["manifest.json"]), indent=1, ensure_ascii=True))
         return job, files
 
@@ -157,8 +154,18 @@ class FullExportTest(unittest.TestCase):
         self.assertEqual([r for r in ("R1", "R2", "R3", "R4") if r not in placed], unfitted)
         self.assertEqual("22k" in placed, variant == "B")
         gerbers = zipfile.ZipFile(io.BytesIO(files["PCB-0009_rev0_gerbers.zip"])).namelist()
-        print(gerbers)
         self.assertGreater(len(gerbers), 8)
+        self.assertEqual([n for n in gerbers if not n.startswith("PCB-0009_rev0-")], [])
+        self.assertTrue(files[name + "_schematic.pdf"].startswith(b"%PDF"))
+        html = files[name + "_ibom.html"].decode("utf-8")
+        data = json.JSONDecoder().raw_decode(html.split("var pcbdata = ", 1)[1])[0]
+        print({k: data["metadata"].get(k) for k in ("title", "revision", "variant")})
+        rows = [([ref for ref, _ in row], data["bom"]["fields"][str(row[0][1])])
+                for row in data["bom"]["both"]]
+        print(ascii(rows))
+        self.assertEqual(sorted(r for refs, _ in rows for r in refs),
+                         [r for r in ("R1", "R2", "R3", "R4") if r not in unfitted])
+        self.assertIn(mouser[0][0], next(f for refs, f in rows if refs == ["R1"]))
 
     def test_default(self):
         self.check("", [("RES-10K", "1", "10k", "R1")], [("RES-1K", "2", "1k", "R2, R3")], [])
@@ -170,9 +177,9 @@ class FullExportTest(unittest.TestCase):
         job, files = self.run_export("", [])
         self.assertEqual(json.loads(files["manifest.json"])["gerbers_made_by"], "KiCad")
         gerbers = zipfile.ZipFile(io.BytesIO(files["PCB-0009_rev0_gerbers.zip"])).namelist()
-        print(gerbers)
         self.assertGreater(len(gerbers), 8)
-        self.assertTrue(any("iBOM" in w or "interactive BOM" in w for w in job.warnings))
+        self.assertEqual([n for n in gerbers if not n.startswith("PCB-0009_rev0-")], [])
+        self.assertTrue(any("interactive BOM is missing" in w for w in job.warnings))
 
 
 if __name__ == "__main__":

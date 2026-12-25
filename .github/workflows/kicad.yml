@@ -33,7 +33,7 @@ jobs:
       - name: Get the helper plugins
         shell: bash
         run: |
-          mkdir -p helpers out
+          mkdir -p helpers
           git clone -q --depth 1 https://github.com/openscopeproject/InteractiveHtmlBom ibom
           mv ibom/InteractiveHtmlBom helpers/org_openscopeproject_InteractiveHtmlBom
           git clone -q --depth 1 https://github.com/bennymeg/Fabrication-Toolkit toolkit
@@ -42,13 +42,7 @@ jobs:
         shell: bash
         env:
           BM_KICAD_PLUGINS: ${{ github.workspace }}/helpers
-          BM_KEEP: ${{ github.workspace }}/out
           PYTHONUTF8: "1"
         run: |
           kicad-cli version
           "$PY" -m unittest -v tests/test_export.py
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: export-${{ runner.os }}
-          path: out
