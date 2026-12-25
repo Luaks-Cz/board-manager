@@ -121,6 +121,8 @@ class FullExportTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         pcb = make_board(tmp.name)
+        if variant:
+            core.write_text(pcb.with_suffix(".kicad_prl"), '{"board": {"active_layer": 5}}')
         before = {p.name: p.read_bytes() for p in pcb.parent.iterdir()}
         job = export.Export(core.detect(pcb), variant, export.Tools(plugin_dirs))
         path = job.run(lambda i, text: print(" ", text, flush=True))

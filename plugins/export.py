@@ -234,9 +234,18 @@ class Export:
             self.tmp = Path(tmp)
             steps = (self.parts, self.gerbers, self.pdf, self.placement, self.interactive_bom,
                      self.model, self.reports, self.pack)
-            for i, (step, text) in enumerate(zip(steps, self.STEPS)):
-                progress(i, text)
-                step()
+            # kicad-cli rewrites the project's view settings; put them back.
+            prl = self.det.project_dir / (self.det.stem + ".kicad_prl")
+            view = prl.read_bytes() if prl.is_file() else None
+            try:
+                for i, (step, text) in enumerate(zip(steps, self.STEPS)):
+                    progress(i, text)
+                    step()
+            finally:
+                if view is None:
+                    prl.unlink(missing_ok=True)
+                elif prl.read_bytes() != view:
+                    prl.write_bytes(view)
         return self.zip_path
 
     def parts(self):
