@@ -23,10 +23,10 @@ STEM = BOARD + " rev0"
 ROOT_ID = "11111111-0000-4000-8000-000000000001"
 
 
-def symbol(n, value, part, shop, variant=""):
+def symbol(n, value, part, shop, part_id, variant=""):
     uid = "22222222-0000-4000-8000-00000000000%d" % n
     fields = (("Reference", "R%d" % n), ("Value", value), ("Footprint", "Test:R"), ("Datasheet", ""),
-              ("Description", ""), ("Part No.", part), ("Distributor", shop), ("Link", ""))
+              ("Description", ""), ("Part No.", part), ("Distributor", shop), ("Link", ""), ("Part ID", part_id))
     props = " ".join('(property "%s" "%s" (at %d 50 0) (effects (font (size 1.27 1.27))))'
                      % (k, v, n * 30) for k, v in fields)
     return ('(symbol (lib_id "Test:R") (at %d 50 0) (unit 1) (body_style 1) (exclude_from_sim no) '
@@ -62,11 +62,12 @@ def make_board(root):
            '(property "Value" "R" (at 0 0 0) (effects (font (size 1.27 1.27)))) '
            '(symbol "R_1_1" (pin passive line (at 0 5 270) (length 2.54) '
            '(name "" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27))))))))')
-    parts = [symbol(1, "10k", "RES-10K", "Mouser",
+    parts = [symbol(1, "10k", "RES-10K", "Mouser", "P-0001",
                     '(variant (name "B") (field (name "Value") (value "22k")) '
-                    '(field (name "Part No.") (value "RES-22K")))'),
-             symbol(2, "1k", "RES-1K ", "TME", '(variant (name "B") (dnp yes))'),
-             symbol(3, "1k", "RES-1K", "TME"), symbol(4, "5k", "", "")]
+                    '(field (name "Part No.") (value "RES-22K")) '
+                    '(field (name "Part ID") (value "P-0003")))'),
+             symbol(2, "1k", "RES-1K ", "TME", "P-0002", '(variant (name "B") (dnp yes))'),
+             symbol(3, "1k", "RES-1K", "TME", "P-0002"), symbol(4, "5k", "", "", "")]
     sch = block("schematic").replace("(lib_symbols)", lib + " " + " ".join(parts))
     feet = [footprint(1, "10k", "RES-10K", '(variant (name "B") (field (name "Value") (value "22k")) '
                       '(field (name "Part No.") (value "RES-22K")))'),
@@ -104,6 +105,16 @@ class PartsTest(unittest.TestCase):
                          {"part_number": "Part No.", "distributor": "Distributor", "link": "Link"})
         self.assertEqual([export.shop_of(d) for d in ("mouser", "TME", "Mouser CZ", "LCSC", "")],
                          ["Mouser", "TME", "Mouser", "other", "other"])
+
+    def test_part_ids(self):
+        def check(*parts):
+            return export.check_ids([dict(reference="R%d" % i, part_id=pid, part_number=n)
+                                     for i, (pid, n) in enumerate(parts, 1)])
+        self.assertEqual(check(("P-0001", "A"), ("P-0001", "a"), ("P-0002", "B"), ("", "")), [])
+        self.assertEqual(check(("", "A"), ("P-0001", "B"), ("", "C")), ["No part ID: R1, R3"])
+        self.assertEqual(len(check(("P1", "A"))), 1)
+        self.assertEqual(len(check(("P-0001", "A"), ("P-0001", "B"))), 1)
+        self.assertEqual(len(check(("P-0001", "A"), ("P-0002", "A"))), 1)
 
     def test_variant_names(self):
         for good in ("", "B", "AB"):
@@ -150,6 +161,10 @@ class FullExportTest(unittest.TestCase):
         manifest = json.loads(files["manifest.json"])
         self.assertEqual(manifest["not_fitted"], unfitted)
         self.assertEqual(manifest["gerbers_made_by"], "Fabrication Toolkit")
+        first = "P-0003" if variant else "P-0001"
+        self.assertEqual([p["part_id"] for p in manifest["parts"]], [first, "P-0002", ""])
+        self.assertIn(first.encode(), files[name + "_BOM_Mouser.csv"])
+        self.assertEqual([w for w in job.warnings if "part ID" in w], [])
         placed = files[name + "_placement.csv"].decode()
         self.assertEqual([r for r in ("R1", "R2", "R3", "R4") if r not in placed], unfitted)
         self.assertEqual("22k" in placed, variant == "B")

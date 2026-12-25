@@ -56,8 +56,13 @@ Click Board Manager in the PCB editor, then **Export for manufacturing**. It exp
 | `manifest.json` | All parts, checks, warnings and file hashes, for other programs |
 
 - The parts lists use the symbol fields `Part No.`, `Distributor` and `Link`.
+- The internal part ID comes from the symbol field `Part ID`, see below.
 - Variant names must be one or two capital letters, such as `B`.
 - ERC and DRC problems and missing part numbers are shown and noted in the manifest, but don't stop the export.
+
+## Part IDs
+
+Every library symbol has a `Part ID` field with a running number such as `P-0001`. Interchangeable parts share an ID. The export only copies the IDs into the parts lists and the manifest. It warns about parts without an ID, and about IDs and part numbers that don't match each other.
 
 ## Title stamp
 
