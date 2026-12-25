@@ -11,7 +11,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04]
+        include:
+          - os: windows-latest
+            toolkit: v5.3.0     # its command line crashes on some options
+          - os: ubuntu-24.04
+            toolkit: 5.3.1
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -34,9 +38,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p helpers
-          git clone -q --depth 1 https://github.com/openscopeproject/InteractiveHtmlBom ibom
+          git clone -q --depth 1 -b v2.13.0 https://github.com/openscopeproject/InteractiveHtmlBom ibom
           mv ibom/InteractiveHtmlBom helpers/org_openscopeproject_InteractiveHtmlBom
-          git clone -q --depth 1 https://github.com/bennymeg/Fabrication-Toolkit toolkit
+          git clone -q --depth 1 -b ${{ matrix.toolkit }} https://github.com/bennymeg/Fabrication-Toolkit toolkit
           mv toolkit/plugins helpers/com_github_bennymeg_JLC-Plugin-for-KiCad
       - name: Export
         shell: bash
