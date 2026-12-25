@@ -368,9 +368,14 @@ class Export:
                                  "Interactive Html Bom to 2.13 or newer." % what)
             return
         pcb, text = self.copy_board("ibom"), core.read_text(self.pcb)
-        shown = ["Value", "Footprint"] + [
-            self.fields[k] for k in ("part_number",)
-            if k in self.fields and core.quote(self.fields[k]) in text]
+        on_board = {k: self.fields[k] for k in ("part_id", "part_number")
+                    if k in self.fields and core.quote(self.fields[k]) in text}
+        for k in ("part_id", "part_number"):
+            if k in self.fields and k not in on_board:
+                self.warnings.append("\"%s\" is missing in the interactive BOM: run Update PCB from "
+                                     "Schematic, save, then export again." % self.fields[k])
+        shown = [f for f in (on_board.get("part_id"), "Value", "Footprint",
+                             on_board.get("part_number")) if f]
         name = self.name + "_ibom"
         args = [self.tools.python, folder / "generate_interactive_bom.py", "--no-browser", "--no-compression",
                 "--dest-dir", self.out, "--name-format", name, "--include-tracks", "--include-nets",

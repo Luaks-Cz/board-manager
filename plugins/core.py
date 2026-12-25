@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 RECORD_FILE = "board_manager.json"
 
 # The stamps show these project text variables, so sheets added later are

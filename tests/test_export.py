@@ -36,10 +36,11 @@ def symbol(n, value, part, shop, part_id, variant=""):
             % (n * 30, uid, props, n, STEM, ROOT_ID, n, variant))
 
 
-def footprint(n, value, part, variant=""):
+def footprint(n, value, part, part_id, variant=""):
     props = " ".join('(property "%s" "%s" (at 0 -2 0) (layer "F.Fab") (effects (font (size 1 1) '
                      '(thickness 0.15))))' % kv for kv in (
-                         ("Reference", "R%d" % n), ("Value", value), ("Part No.", part)))
+                         ("Reference", "R%d" % n), ("Value", value), ("Part No.", part),
+                         ("Part ID", part_id)))
     return ('(footprint "Test:R" (layer "F.Cu") (uuid "44444444-0000-4000-8000-00000000000%d") '
             '(at %d 120) %s (path "/22222222-0000-4000-8000-00000000000%d") (attr smd) '
             '(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask" "F.Paste") '
@@ -69,10 +70,11 @@ def make_board(root):
              symbol(2, "1k", "RES-1K ", "TME", "P-0002", '(variant (name "B") (dnp yes))'),
              symbol(3, "1k", "RES-1K", "TME", "P-0002"), symbol(4, "5k", "", "", "")]
     sch = block("schematic").replace("(lib_symbols)", lib + " " + " ".join(parts))
-    feet = [footprint(1, "10k", "RES-10K", '(variant (name "B") (field (name "Value") (value "22k")) '
-                      '(field (name "Part No.") (value "RES-22K")))'),
-            footprint(2, "1k", "RES-1K", '(variant (name "B") (dnp yes))'),
-            footprint(3, "1k", "RES-1K"), footprint(4, "5k", "")]
+    feet = [footprint(1, "10k", "RES-10K", "P-0001", '(variant (name "B") (field (name "Value") (value "22k")) '
+                      '(field (name "Part No.") (value "RES-22K")) '
+                      '(field (name "Part ID") (value "P-0003")))'),
+            footprint(2, "1k", "RES-1K", "P-0002", '(variant (name "B") (dnp yes))'),
+            footprint(3, "1k", "RES-1K", "P-0002"), footprint(4, "5k", "", "")]
     edge = ('(gr_rect (start 95 110) (end 130 130) (stroke (width 0.05) (type default)) (fill no) '
             '(layer "Edge.Cuts") (uuid "66666666-0000-4000-8000-000000000001"))')
     pcb = block("pcb").replace("\t(embedded_fonts no)", '(variants (variant (name "B"))) %s %s '
@@ -180,7 +182,8 @@ class FullExportTest(unittest.TestCase):
         print(ascii(rows))
         self.assertEqual(sorted(r for refs, _ in rows for r in refs),
                          [r for r in ("R1", "R2", "R3", "R4") if r not in unfitted])
-        self.assertIn(mouser[0][0], next(f for refs, f in rows if refs == ["R1"]))
+        self.assertEqual(next(f for refs, f in rows if refs == ["R1"]),
+                         [first, mouser[0][2], "R", mouser[0][0]])
 
     def test_default(self):
         self.check("", [("RES-10K", "1", "10k", "R1")], [("RES-1K", "2", "1k", "R2, R3")], [])
