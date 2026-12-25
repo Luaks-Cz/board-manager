@@ -20,7 +20,7 @@ from pathlib import Path
 from . import kicad_files as kf
 from .kicad_files import STAMP_DIR, STAMPS, BoardManagerError
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 RECORD_FILE = "board_manager.json"
 
 # The optional letter is read only to recognise folders made by versions before
