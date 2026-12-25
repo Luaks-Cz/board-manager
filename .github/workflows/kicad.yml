@@ -1,0 +1,48 @@
+# Runs a complete export of a small test board with the real KiCad 10.
+name: Export with KiCad
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install KiCad (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo add-apt-repository -y ppa:kicad/kicad-10.0-releases
+          sudo apt-get install -y --no-install-recommends kicad
+          echo "PY=/usr/bin/python3" >> "$GITHUB_ENV"
+      - name: Install KiCad (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install kicad -y --no-progress --execution-timeout 2400 | Select-Object -Last 15
+          $bin = (Get-ChildItem "C:\Program Files\KiCad\*\bin\kicad-cli.exe").DirectoryName
+          "PY=$bin\python.exe" >> $env:GITHUB_ENV
+          $bin >> $env:GITHUB_PATH
+      - name: Get the helper plugins
+        shell: bash
+        run: |
+          mkdir -p helpers
+          git clone -q --depth 1 https://github.com/openscopeproject/InteractiveHtmlBom ibom
+          mv ibom/InteractiveHtmlBom helpers/org_openscopeproject_InteractiveHtmlBom
+          git clone -q --depth 1 https://github.com/bennymeg/Fabrication-Toolkit toolkit
+          mv toolkit/plugins helpers/com_github_bennymeg_JLC-Plugin-for-KiCad
+      - name: Export
+        shell: bash
+        env:
+          BM_KICAD_PLUGINS: ${{ github.workspace }}/helpers
+          PYTHONUTF8: "1"
+        run: |
+          kicad-cli version
+          "$PY" -m unittest -v tests/test_export.py

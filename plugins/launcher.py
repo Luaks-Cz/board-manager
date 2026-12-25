@@ -6,8 +6,9 @@ import sys
 from pathlib import Path
 
 
-def _candidates():
-    name = "kicad.exe" if os.name == "nt" else "kicad"
+def candidates(program):
+    """Places where a KiCad program such as kicad or kicad-cli may be."""
+    name = program + (".exe" if os.name == "nt" else "")
     dirs = [Path(sys.executable).parent] if sys.executable else []
     try:
         import pcbnew
@@ -15,6 +16,8 @@ def _candidates():
         dirs += list(Path(pcbnew.__file__).resolve().parents)[:5]
     except Exception:
         pass
+    if sys.platform == "darwin":
+        dirs.append(Path("/Applications/KiCad/KiCad.app/Contents/MacOS"))
     for d in dirs:
         yield d / name
         yield d / "bin" / name
@@ -23,13 +26,27 @@ def _candidates():
         yield Path(found)
 
 
+def show_file(path):
+    """Show a file in the file manager."""
+    path = Path(path)
+    try:
+        if os.name == "nt":
+            subprocess.Popen('explorer /select,"%s"' % path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(path)])
+        else:
+            subprocess.Popen(["xdg-open", str(path.parent)], start_new_session=True)
+    except OSError:
+        pass
+
+
 def open_project(pro):
     """Returns True if a window was started."""
     pro = str(pro)
     try:
         if sys.platform == "darwin":
             return subprocess.call(["open", "-n", "-a", "KiCad", pro]) == 0
-        for exe in _candidates():
+        for exe in candidates("kicad"):
             if exe.is_file():
                 extra = {"creationflags": 0x00000008} if os.name == "nt" else {"start_new_session": True}
                 subprocess.Popen([str(exe), pro], cwd=os.path.dirname(pro), close_fds=True, **extra)

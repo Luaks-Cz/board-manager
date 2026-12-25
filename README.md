@@ -1,60 +1,78 @@
 # Board Manager
 
-A KiCad 10 plugin that creates new revisions of a board and enforces one naming scheme.
+A KiCad 10 plugin that creates new revisions of a board and exports them for manufacturing, plus a small Windows file that starts new projects. Both enforce one naming scheme.
 
 **Status:** early test version. Try it on a copy of your projects first.
 
 ## Naming
 
 ```
-PCB-0001 - Stepper driver TMC5240/
-  rev0/
-    PCB-0001 - Stepper driver TMC5240 rev0.kicad_pro
-  rev1/    the PCB itself changed
+kicad_projects/
+  new-pcb-project.bat
+  PCB-0001 - Stepper driver TMC5240/
+    rev0/
+      PCB-0001 - Stepper driver TMC5240 rev0.kicad_pro
+    rev1/    the PCB itself changed
 ```
 
-Different parts on the same PCB are KiCad 10 design variants inside the project, named `A`, `B` and so on. The default variant has no letter.
+Different parts on the same PCB are KiCad 10 design variants inside the project, named `B`, `C` and so on. The default variant has no letter.
 
-A project without a revision counts as `rev0`. If it isn't in a `revN` folder yet, it is first copied into one, and new revisions are then created from there. That includes folders from older versions, such as `rev0A`.
-
-## What it does
-
-- Copies the open project into the next free revision folder
-- Renames the project files and updates KiCad's references to them
-- Fills in the title and revision on every schematic page and the PCB page
-- Adds a stamp that shows the board, sheet name, revision and active variant, also on sheets you add later
-- Leaves out backups, autosaves, lock files and the `production` folder
-- Never changes the original project or overwrites an existing folder
-
-Only saved work is copied, so save the schematic and PCB first.
-
-## Title stamp
-
-Each new version gets two project text variables, `BOARD` and `BOARD_REV`, and a drawing sheet that shows them together with KiCad's `VARIANT`. It looks like KiCad's standard one. If a project already uses its own drawing sheet, that one is kept.
-
-## Install
+## Install the plugin
 
 1. In KiCad, open Plugin and Content Manager and click **Manage...**
 2. Add this link:
    `https://github.com/Luaks-Cz/board-manager/releases/latest/download/repository.json`
 3. Choose the Board Manager repository in the list, install the plugin and apply the changes.
-4. Open a board in the PCB editor and click the Board Manager button.
 
-The link only works while this repo is public.
+## New project (Windows)
+
+1. Download [new-pcb-project.bat](https://github.com/Luaks-Cz/board-manager/releases/latest/download/new-pcb-project.bat) into the folder that holds all your `PCB-xxxx` folders.
+2. Double-click it, then enter the PCB number and name.
+
+It suggests the next free number, refuses numbers already in use, and creates `rev0` with an empty schematic and PCB.
+
+## New revision
+
+Save the schematic and PCB, open the board in the PCB editor and click the Board Manager button. The plugin:
+
+- Copies the project into the next free `revN` folder and renames its files
+- Updates KiCad's references, the title and the revision on every page
+- Leaves out backups, autosaves, lock files and the `production` folder
+- Never changes the original project or overwrites an existing folder
+
+A project that isn't in a `revN` folder yet, such as `rev0A` from an older version, is first copied into one.
+
+## Export for manufacturing
+
+Click Board Manager in the PCB editor, then **Export for manufacturing**. It exports the variant that is active in the PCB editor into `revN/export/PCB-0001_rev0B_2026-12-25.zip`:
+
+| File | Made by |
+|---|---|
+| `_BOM_full`, `_BOM_TME`, `_BOM_Mouser`, `_BOM_other` (.csv) | KiCad and this plugin |
+| `PCB-0001_rev0_gerbers.zip`, ready to upload to JLC | [Fabrication Toolkit](https://github.com/bennymeg/Fabrication-Toolkit), or KiCad if it isn't installed |
+| `_ibom.html` | [Interactive Html Bom](https://github.com/openscopeproject/InteractiveHtmlBom), 2.13 or newer for variants |
+| `_schematic.pdf`, `_placement.csv`, `.step` | KiCad |
+| `_ERC.rpt`, `_DRC.rpt` | KiCad |
+| `manifest.json` | All parts, checks, warnings and file hashes, for other programs |
+
+- The parts lists use the symbol fields `Part No.`, `Distributor` and `Link`.
+- Variant names must be one or two capital letters, such as `B`.
+- ERC and DRC problems and missing part numbers are shown and noted in the manifest, but don't stop the export.
+
+## Title stamp
+
+New projects and revisions have the text variables `BOARD` and `BOARD_REV`, and a drawing sheet that shows them with the sheet name and active variant. Sheets added later are covered too. If a project already uses its own drawing sheet, the plugin keeps it.
 
 ## Development
 
-| File | Purpose |
+| Path | Purpose |
 |---|---|
 | `plugins/core.py` | Naming, copying and file updates, with no KiCad dependency |
-| `plugins/dialog.py` | The window |
-| `plugins/launcher.py` | Opens the new project in KiCad |
+| `plugins/export.py` | Export for manufacturing |
+| `plugins/dialog.py`, `launcher.py` | The window, and opening projects in KiCad |
 | `plugins/action.py` | Toolbar button; must be replaced for KiCad 11 |
+| `plugins/stamps/` | The drawing sheets, also used for new projects |
+| `new_project/` | Source of `new-pcb-project.bat` |
+| `build.py` | Builds everything into `dist/` |
 
-Run the tests with `python -m unittest discover tests`. To release, change the version in both `metadata.json` and `plugins/core.py` and push to `main`. GitHub then tests, builds and publishes it.
-
-To build a zip by hand, run `python build.py` and use **Install from File** in KiCad.
-
-## Planned
-
-- Export a complete manufacturing zip (BOMs, schematic PDF, iBOM, STEP, JLC files)
+Run the tests with `python -m unittest discover tests`. To release, change the version in both `metadata.json` and `plugins/core.py` and merge to `main`. GitHub then tests, builds and publishes it. Pull requests also run a complete export with the real KiCad 10 on Windows and Linux.

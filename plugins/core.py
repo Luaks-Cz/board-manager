@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.5.0"
 RECORD_FILE = "board_manager.json"
 
 # The stamps show these project text variables, so sheets added later are
@@ -34,7 +34,7 @@ SUFFIX_RE = re.compile(r"^(.*?)[ _-]+" + _REV + r"$", re.I)
 BOARD_RE = re.compile(r"^PCB-\d{4,}( - \S.*)?$")
 ILLEGAL_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
-SKIP_DIRS = {"production", "__pycache__", ".history", ".git"}
+SKIP_DIRS = {"production", "export", "__pycache__", ".history", ".git"}
 SKIP_FILE_RE = re.compile(
     r"^(_autosave-.*|~.*\.lck|.*\.lck|.*-bak|.*\.bak|fp-info-cache|\.DS_Store|Thumbs\.db)$", re.I)
 

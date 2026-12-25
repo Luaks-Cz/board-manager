@@ -1,14 +1,18 @@
 """Board Manager window."""
+import threading
+import traceback
+
 import wx
 
-from . import core, launcher
+from . import core, export, launcher
 
 
 class BoardManagerDialog(wx.Dialog):
-    def __init__(self, parent, detected):
+    def __init__(self, parent, detected, variant="", plugin_dirs=(), pcb_modified=False):
         super().__init__(parent, title="Board Manager " + core.VERSION,
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-        self.det = detected
+        self.det, self.variant, self.plugin_dirs = detected, variant, plugin_dirs
+        self.pcb_modified = pcb_modified
         gap = self.FromDIP(10)
         outer = wx.BoxSizer(wx.VERTICAL)
 
@@ -26,6 +30,11 @@ class BoardManagerDialog(wx.Dialog):
         self.button.SetMinSize(self.FromDIP(wx.Size(440, 44)))
         self.button.Bind(wx.EVT_BUTTON, self.create)
         outer.Add(self.button, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
+        self.export_button = wx.Button(self, label=self._export_label())
+        self.export_button.SetMinSize(self.FromDIP(wx.Size(440, 44)))
+        self.export_button.Bind(wx.EVT_BUTTON, self.export)
+        self.export_button.Enable(detected.complete)
+        outer.Add(self.export_button, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
         outer.Add(wx.Button(self, wx.ID_CANCEL, "Close"), 0,
                   wx.ALIGN_RIGHT | wx.RIGHT | wx.BOTTOM, gap)
 
@@ -57,6 +66,62 @@ class BoardManagerDialog(wx.Dialog):
         elif not d.has_stamp:
             lines.append("This project doesn't have the Board Manager stamp. Its next revision will.")
         return "\n".join(lines) or "Open project: " + d.project_dir.name
+
+    def _export_label(self):
+        name = "%s%s" % (core.folder_name(int(self.det.revs[0])), self.variant)
+        return "Export for manufacturing  (%s%s)" % (name, "" if self.variant else ", default variant")
+
+    def _unsaved(self):
+        files = core.unsaved_files(self.det.project_dir)
+        pcb = self.det.stem + ".kicad_pcb"
+        return files + ([pcb] if self.pcb_modified and pcb not in files else [])
+
+    def export(self, evt=None):
+        try:
+            job = export.Export(self.det, self.variant, export.Tools(self.plugin_dirs))
+        except core.BoardManagerError as e:
+            self._message(str(e), wx.OK | wx.ICON_ERROR)
+            return
+        unsaved = self._unsaved()
+        if unsaved and self._message(
+                "UNSAVED CHANGES FOUND, they will NOT be exported:\n%s\n\nExport the last saved "
+                "version anyway?" % "\n".join("  - " + f for f in unsaved),
+                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING) != wx.ID_YES:
+            return
+        if job.zip_path.exists() and self._message(
+                "%s already exists.\n\nReplace it?" % job.zip_path.name,
+                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION) != wx.ID_YES:
+            return
+
+        state = {"step": 0, "text": job.STEPS[0], "error": None}
+
+        def work():
+            try:
+                job.run(lambda i, text: state.update(step=i, text=text))
+            except core.BoardManagerError as e:
+                state["error"] = str(e)
+            except Exception:
+                state["error"] = "Something went wrong:\n\n" + traceback.format_exc()
+
+        thread = threading.Thread(target=work, daemon=True)
+        progress = wx.ProgressDialog("Exporting " + job.name, " " * 60, len(job.STEPS), self,
+                                     wx.PD_APP_MODAL | wx.PD_ELAPSED_TIME)
+        try:
+            thread.start()
+            while thread.is_alive():
+                progress.Update(state["step"], state["text"] + "...")
+                wx.MilliSleep(100)
+        finally:
+            progress.Destroy()
+        if state["error"]:
+            self._message("The export failed.\n\n" + state["error"], wx.OK | wx.ICON_ERROR)
+            return
+        text = "Exported %s" % job.zip_path.name
+        if job.warnings:
+            text += "\n\nPlease check:\n" + "\n".join("  - " + w for w in job.warnings)
+        self._message(text, wx.OK | (wx.ICON_WARNING if job.warnings else wx.ICON_INFORMATION))
+        launcher.show_file(job.zip_path)
+        self.EndModal(wx.ID_OK)
 
     def _plan(self):
         return core.Plan(self.det, self.board.GetValue(), self.rev.GetValue())
@@ -120,6 +185,7 @@ class BoardManagerDialog(wx.Dialog):
             if self.open_existing():
                 return
             plan = self._plan()
+            plan.unsaved = self._unsaved()
             icon = wx.ICON_WARNING if plan.unsaved else wx.ICON_QUESTION
             if self._message(self.confirm_text(plan),
                              wx.YES_NO | wx.NO_DEFAULT | icon) != wx.ID_YES:
