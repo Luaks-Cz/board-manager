@@ -1,13 +1,13 @@
 {
   "$schema": "https://go.kicad.org/pcm/schemas/v1",
   "name": "Board Manager",
-  "description": "Create new revisions of a board with enforced naming.",
-  "description_full": "Copies the open project into a new revision folder, renames its files, updates KiCad's internal references and fills in the title and revision on every schematic page and the PCB page.",
+  "description": "Create board revisions with enforced naming and export them for manufacturing.",
+  "description_full": "Copies the open project into a new revision folder, renames its files, updates KiCad's internal references and fills in the title and revision on every schematic page and the PCB page. Exports the active variant as one zip with parts lists, gerbers, schematic PDF, interactive BOM, placement file and 3D model.",
   "identifier": "com.github.board-manager.board-manager",
   "type": "plugin",
   "author": {"name": "Board Manager", "contact": {}},
   "maintainer": {"name": "Board Manager", "contact": {}},
   "license": "MIT",
   "resources": {},
-  "versions": [{"version": "0.4.0", "status": "testing", "kicad_version": "10.0", "kicad_version_max": "10.99"}]
+  "versions": [{"version": "0.5.0", "status": "testing", "kicad_version": "10.0", "kicad_version_max": "10.99"}]
 }
