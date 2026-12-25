@@ -53,7 +53,8 @@ Click Board Manager in the PCB editor, then **Export for manufacturing**. It exp
 | `_ERC.rpt`, `_DRC.rpt` | KiCad |
 | `manifest.json` | All parts, checks, warnings and file hashes, for other programs |
 
-- The parts lists use the symbol fields `Part ID`, `Part No.`, `Manufacturer`, `Distributor` and `Link`.
+- The parts lists use the symbol fields `Part ID`, `Part No.`, `Manufacturer`, `Distributor`, `Order code` and `Link`.
+- `Order code` is the shop's own number and is optional. If it is filled in, that shop's list uses it instead of the part number, so that the shop finds exactly that part.
 - Only saved work is exported. Run **Update PCB from Schematic** and save both first.
 - Variant names must be one or two capital letters, such as `B`.
 - ERC and DRC problems and missing part numbers are shown and noted in the manifest, but don't stop the export.

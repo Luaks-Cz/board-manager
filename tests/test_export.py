@@ -21,7 +21,8 @@ def symbol(n, value, part, shop, part_id, variant=""):
     uid = "22222222-0000-4000-8000-00000000000%d" % n
     fields = (("Reference", "R%d" % n), ("Value", value), ("Footprint", "Test:R"), ("Datasheet", ""),
               ("Description", ""), ("Part No.", part), ("Distributor", shop), ("Link", ""), ("Part ID", part_id),
-              ("Manufacturer", "YAGEO" if part else ""))
+              ("Manufacturer", "YAGEO" if part else ""),
+              ("Order code", "TME-1K" if shop == "TME" else ""))
     props = " ".join('(property "%s" "%s" (at %d 50 0) (effects (font (size 1.27 1.27))))'
                      % (k, v, n * 30) for k, v in fields)
     return ('(symbol (lib_id "Test:R") (at %d 50 0) (unit 1) (body_style 1) (exclude_from_sim no) '
@@ -105,13 +106,16 @@ class PartsTest(unittest.TestCase):
 
     def test_part_ids(self):
         def check(*parts):
-            return export.check_ids([dict(reference="R%d" % i, part_id=pid, part_number=n)
-                                     for i, (pid, n) in enumerate(parts, 1)])
+            return export.check_ids([dict(reference="R%d" % i, part_id=pid, part_number=n,
+                                          order_code=code[0] if code else "")
+                                     for i, (pid, n, *code) in enumerate(parts, 1)])
         self.assertEqual(check(("P-0001", "A"), ("P-0001", "a"), ("P-0002", "B"), ("", "")), [])
         self.assertEqual(check(("", "A"), ("P-0001", "B"), ("", "C")), ["No part ID: R1, R3"])
         self.assertEqual(len(check(("P1", "A"))), 1)
         self.assertEqual(len(check(("P-0001", "A"), ("P-0001", "B"))), 1)
         self.assertEqual(len(check(("P-0001", "A"), ("P-0002", "A"))), 1)
+        self.assertEqual(check(("P-0001", "A", "X"), ("P-0001", "A", "X"), ("P-0002", "B", "Y")), [])
+        self.assertEqual(len(check(("P-0001", "A", "X"), ("P-0002", "B", "X"))), 1)
 
     def test_variant_names(self):
         for good in ("", "B", "AB"):
@@ -154,6 +158,8 @@ class FullExportTest(unittest.TestCase):
                                "_DRC.rpt")})
         self.assertEqual(self.bom(files, name + "_BOM_Mouser.csv"), mouser)
         self.assertEqual(self.bom(files, name + "_BOM_TME.csv"), tme)
+        full = files[name + "_BOM_full.csv"]
+        self.assertTrue(b"RES-1K" in full and b"TME-1K" in full)
         self.assertEqual(self.bom(files, name + "_BOM_other.csv"), [("", "1", "5k", "R4")])
         manifest = json.loads(files["manifest.json"])
         self.assertEqual(manifest["not_fitted"], unfitted)
@@ -185,10 +191,10 @@ class FullExportTest(unittest.TestCase):
                          [first, mouser[0][2], "R", mouser[0][0]])
 
     def test_default(self):
-        self.check("", [("RES-10K", "1", "10k", "R1")], [("RES-1K", "2", "1k", "R2, R3")], [])
+        self.check("", [("RES-10K", "1", "10k", "R1")], [("TME-1K", "2", "1k", "R2, R3")], [])
 
     def test_variant(self):
-        self.check("B", [("RES-22K", "1", "22k", "R1")], [("RES-1K", "1", "1k", "R3")], ["R2"])
+        self.check("B", [("RES-22K", "1", "22k", "R1")], [("TME-1K", "1", "1k", "R3")], ["R2"])
 
     def test_without_helper_plugins(self):
         job, files = self.run_export("", [])

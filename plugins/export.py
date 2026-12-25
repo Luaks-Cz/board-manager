@@ -30,6 +30,7 @@ FIELD_NAMES = {
     "part_number": ("partno", "partnumber", "mpn", "manufacturerpartnumber", "manufacturerpartno"),
     "manufacturer": ("manufacturer", "mfr"),
     "distributor": ("distributor", "supplier"),
+    "order_code": ("ordercode",),
     "link": ("link", "url"),
     "part_id": ("partid",),
 }
@@ -162,13 +163,15 @@ def group_parts(parts, keys):
 
 
 def check_ids(parts):
-    """Warnings about the Part ID fields, which come from the library symbols."""
-    out, numbers, ids = [], {}, {}
+    """Warnings about part IDs and order codes that contradict each other."""
+    out, numbers, ids, codes = [], {}, {}, {}
     missing = [p["reference"] for p in parts if p["part_number"] and not p["part_id"]]
     if missing:
         out.append("No part ID: %s" % ", ".join(missing))
     for p in parts:
         part_id, number = p["part_id"], p["part_number"]
+        if p["order_code"]:
+            codes.setdefault(p["order_code"], {})[number.lower()] = number or "no part number"
         if part_id and not PART_ID_RE.match(part_id):
             out.append("%s: \"%s\" is not a part ID such as P-0001." % (p["reference"], part_id))
         elif part_id and number:
@@ -179,6 +182,8 @@ def check_ids(parts):
             for i, n in numbers.items() if len(n) > 1]
     out += ["%s has different part IDs: %s" % (list(i.values())[0], ", ".join(i))
             for i in ids.values() if len(i) > 1]
+    out += ["Order code %s is used for different part numbers: %s" % (c, ", ".join(n.values()))
+            for c, n in codes.items() if len(n) > 1]
     return out
 
 
@@ -192,7 +197,7 @@ def shop_of(distributor):
 COLUMNS = (("Part number", "part_number"), ("Manufacturer", "manufacturer"),
            ("Quantity", "quantity"), ("ID", "part_id"), ("Value", "value"),
            ("References", "references"), ("Distributor", "distributor"),
-           ("Footprint", "footprint"), ("Link", "link"))
+           ("Order code", "order_code"), ("Footprint", "footprint"), ("Link", "link"))
 
 
 def write_bom(path, lines):
@@ -292,14 +297,18 @@ class Export:
         parts = read_parts(path.read_text(encoding="utf-8-sig"))
         fitted = [p for p in parts if p["fitted"]]
         self.unfitted = [p["reference"] for p in parts if not p["fitted"]]
-        self.lines = group_parts(fitted, ("part_id", "part_number", "distributor", "value", "footprint"))
+        self.lines = group_parts(fitted, ("part_id", "part_number", "distributor", "order_code",
+                                          "value", "footprint"))
         write_bom(self.out / (self.name + "_BOM_full.csv"), self.lines)
         shops = {}
         for p in fitted:
             shops.setdefault(shop_of(p["distributor"]), []).append(p)
         for shop, members in sorted(shops.items()):
+            lines = group_parts(members, ("part_id", "part_number", "distributor", "order_code"))
+            # The shop's own number is unambiguous, so it takes the place of the part number.
             write_bom(self.out / ("%s_BOM_%s.csv" % (self.name, shop)),
-                      group_parts(members, ("part_id", "part_number", "distributor")))
+                      [dict(line, part_number=line["order_code"] or line["part_number"])
+                       for line in lines])
         if not fitted:
             self.warnings.append("The parts list is empty.")
         for key, label in (("part_number", "part number"), ("manufacturer", "manufacturer"),
