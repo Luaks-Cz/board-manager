@@ -8,9 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "plugins"))
-import core  # noqa: E402
+from plugin import ROOT, core, kf
 
 PWSH = shutil.which("pwsh")
 
@@ -45,14 +43,14 @@ class NewProjectTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         folder = self.base / board / "rev0"
         stem = folder / (board + " rev0")
-        pro = json.loads(core.read_text(stem.with_name(stem.name + ".kicad_pro")))
+        pro = json.loads(kf.read_text(stem.with_name(stem.name + ".kicad_pro")))
         self.assertEqual(pro["text_variables"], {"BOARD": board, "BOARD_REV": "0"})
         for ext in (".kicad_sch", ".kicad_pcb"):
-            text = core.read_text(stem.with_name(stem.name + ext))
-            self.assertEqual(core.title_block(text), (board, "0"))
-        for _, stamp in core.STAMPS:
-            self.assertEqual(core.read_text(folder / stamp).replace("\r", ""),
-                             core.read_text(core.STAMP_DIR / stamp).replace("\r", ""))
+            text = kf.read_text(stem.with_name(stem.name + ext))
+            self.assertEqual(kf.title_block(text), (board, "0"))
+        for _, stamp in kf.STAMPS:
+            self.assertEqual(kf.read_text(folder / stamp).replace("\r", ""),
+                             kf.read_text(kf.STAMP_DIR / stamp).replace("\r", ""))
         det = core.detect(stem.with_name(stem.name + ".kicad_pcb"))
         self.assertTrue(det.complete and det.has_stamp and not det.conflicts)
         plan = core.Plan(det, det.boards[0], det.revs[0])

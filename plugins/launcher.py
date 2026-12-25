@@ -1,4 +1,4 @@
-"""Open a project in a new KiCad window on Windows, Linux and macOS."""
+"""Find and start programs on Windows, Linux and macOS."""
 import os
 import shutil
 import subprocess
@@ -41,14 +41,14 @@ def show_file(path):
 
 
 def open_project(pro):
-    """Returns True if a window was started."""
+    """Open a project in a new KiCad window. Returns True if one was started."""
     pro = str(pro)
     try:
         if sys.platform == "darwin":
             return subprocess.call(["open", "-n", "-a", "KiCad", pro]) == 0
         for exe in candidates("kicad"):
             if exe.is_file():
-                extra = {"creationflags": 0x00000008} if os.name == "nt" else {"start_new_session": True}
+                extra = {"creationflags": subprocess.DETACHED_PROCESS} if os.name == "nt" else {"start_new_session": True}
                 subprocess.Popen([str(exe), pro], cwd=os.path.dirname(pro), close_fds=True, **extra)
                 return True
         if os.name == "nt":

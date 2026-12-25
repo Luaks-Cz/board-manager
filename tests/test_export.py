@@ -4,18 +4,12 @@ import csv
 import io
 import json
 import os
-import sys
 import tempfile
-import types
 import unittest
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-package = types.ModuleType("board_manager")     # avoids __init__.py, which needs KiCad
-package.__path__ = [str(ROOT / "plugins")]
-sys.modules["board_manager"] = package
-from board_manager import core, export  # noqa: E402
+from plugin import ROOT, core, export, kf
 
 PLUGINS = os.environ.get("BM_KICAD_PLUGINS")
 BOARD = "PCB-0009 - Řídicí deska"
@@ -81,11 +75,11 @@ def make_board(root):
                                "(embedded_fonts no)" % (" ".join(feet), edge))
     pro = json.loads(block("project"))
     pro["schematic"]["variants"] = [{"name": "B", "description": ""}]
-    core.write_text(folder / (STEM + ".kicad_sch"), sch)
-    core.write_text(folder / (STEM + ".kicad_pcb"), pcb)
-    core.write_text(folder / (STEM + ".kicad_pro"), json.dumps(pro))
-    for _, stamp in core.STAMPS:
-        core.write_text(folder / stamp, core.read_text(core.STAMP_DIR / stamp))
+    kf.write_text(folder / (STEM + ".kicad_sch"), sch)
+    kf.write_text(folder / (STEM + ".kicad_pcb"), pcb)
+    kf.write_text(folder / (STEM + ".kicad_pro"), json.dumps(pro))
+    for _, stamp in kf.STAMPS:
+        kf.write_text(folder / stamp, kf.read_text(kf.STAMP_DIR / stamp))
     return folder / (STEM + ".kicad_pcb")
 
 
@@ -135,7 +129,7 @@ class FullExportTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         pcb = make_board(tmp.name)
         if variant:
-            core.write_text(pcb.with_suffix(".kicad_prl"), '{"board": {"active_layer": 5}}')
+            kf.write_text(pcb.with_suffix(".kicad_prl"), '{"board": {"active_layer": 5}}')
         before = {p.name: p.read_bytes() for p in pcb.parent.iterdir()}
         job = export.Export(core.detect(pcb), variant, export.Tools(plugin_dirs))
         path = job.run(lambda i, text: print(" ", text, flush=True))

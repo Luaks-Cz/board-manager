@@ -5,6 +5,11 @@ import traceback
 import wx
 
 from . import core, export, launcher
+from .kicad_files import BoardManagerError
+
+
+def bullets(items):
+    return "\n".join("  - " + i for i in items)
 
 
 class BoardManagerDialog(wx.Dialog):
@@ -26,15 +31,9 @@ class BoardManagerDialog(wx.Dialog):
         self.info.Wrap(self.FromDIP(440))
         outer.Add(self.info, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
 
-        self.button = wx.Button(self, label="Create new rev")
-        self.button.SetMinSize(self.FromDIP(wx.Size(440, 44)))
-        self.button.Bind(wx.EVT_BUTTON, self.create)
-        outer.Add(self.button, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
-        self.export_button = wx.Button(self, label=self._export_label())
-        self.export_button.SetMinSize(self.FromDIP(wx.Size(440, 44)))
-        self.export_button.Bind(wx.EVT_BUTTON, self.export)
+        self.rev_button = self._button(outer, gap, "Create new rev", self.create)
+        self.export_button = self._button(outer, gap, self._export_label(), self.export)
         self.export_button.Enable(detected.complete)
-        outer.Add(self.export_button, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
         outer.Add(wx.Button(self, wx.ID_CANCEL, "Close"), 0,
                   wx.ALIGN_RIGHT | wx.RIGHT | wx.BOTTOM, gap)
 
@@ -51,6 +50,13 @@ class BoardManagerDialog(wx.Dialog):
         grid.Add(wx.StaticText(self, label=name), 0, wx.ALIGN_CENTER_VERTICAL)
         grid.Add(box, 1, wx.EXPAND)
         return box
+
+    def _button(self, sizer, gap, label, action):
+        button = wx.Button(self, label=label)
+        button.SetMinSize(self.FromDIP(wx.Size(440, 44)))
+        button.Bind(wx.EVT_BUTTON, action)
+        sizer.Add(button, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
+        return button
 
     def _info(self):
         d, lines = self.det, []
@@ -79,13 +85,13 @@ class BoardManagerDialog(wx.Dialog):
     def export(self, evt=None):
         try:
             job = export.Export(self.det, self.variant, export.Tools(self.plugin_dirs))
-        except core.BoardManagerError as e:
+        except BoardManagerError as e:
             self._message(str(e), wx.OK | wx.ICON_ERROR)
             return
         unsaved = self._unsaved()
         if unsaved and self._message(
                 "UNSAVED CHANGES FOUND, they will NOT be exported:\n%s\n\nExport the last saved "
-                "version anyway?" % "\n".join("  - " + f for f in unsaved),
+                "version anyway?" % bullets(unsaved),
                 wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING) != wx.ID_YES:
             return
         if job.zip_path.exists() and self._message(
@@ -98,7 +104,7 @@ class BoardManagerDialog(wx.Dialog):
         def work():
             try:
                 job.run(lambda i, text: state.update(step=i, text=text))
-            except core.BoardManagerError as e:
+            except BoardManagerError as e:
                 state["error"] = str(e)
             except Exception:
                 state["error"] = "Something went wrong:\n\n" + traceback.format_exc()
@@ -118,7 +124,7 @@ class BoardManagerDialog(wx.Dialog):
             return
         text = "Exported %s" % job.zip_path.name
         if job.warnings:
-            text += "\n\nPlease check:\n" + "\n".join("  - " + w for w in job.warnings)
+            text += "\n\nPlease check:\n" + bullets(job.warnings)
         self._message(text, wx.OK | (wx.ICON_WARNING if job.warnings else wx.ICON_INFORMATION))
         launcher.show_file(job.zip_path)
         self.EndModal(wx.ID_OK)
@@ -137,8 +143,8 @@ class BoardManagerDialog(wx.Dialog):
                 text = "%s %s" % ("Open" if exists else "Create", core.folder_name(rev))
         except (ValueError, OSError):
             pass
-        self.button.SetLabel(text)
-        self.button.Enable(all(f.GetValue().strip() for f in (self.board, self.rev)))
+        self.rev_button.SetLabel(text)
+        self.rev_button.Enable(all(f.GetValue().strip() for f in (self.board, self.rev)))
         if evt:
             evt.Skip()
 
@@ -146,22 +152,21 @@ class BoardManagerDialog(wx.Dialog):
         with wx.MessageDialog(self, text, "Board Manager", style) as d:
             return d.ShowModal()
 
-    def confirm_text(self, plan):
+    def _confirm_text(self, plan, unsaved):
         lines = ["Create %s from the open project (%s)?" % (
             core.folder_name(plan.target), self.det.project_dir.name), ""]
         if plan.first:
             lines += ["The open project is copied with the correct names. Further revisions are "
                       "created from there.", ""]
         lines += ["New project:", plan.stem, ""]
-        if plan.unsaved:
-            lines += ["UNSAVED CHANGES FOUND, they will NOT be copied:"]
-            lines += ["  - " + f for f in plan.unsaved]
-            lines += ["Choose No, save these files, then try again."]
+        if unsaved:
+            lines += ["UNSAVED CHANGES FOUND, they will NOT be copied:", bullets(unsaved),
+                      "Choose No, save these files, then try again."]
         else:
             lines += ["Only saved work is copied. Save the schematic and the PCB before you continue."]
         return "\n".join(lines)
 
-    def open_existing(self):
+    def _open_existing(self):
         """If this revision already has its own folder, open that instead."""
         try:
             pro = core.existing_first(self.det, int(self.rev.GetValue()))
@@ -182,18 +187,18 @@ class BoardManagerDialog(wx.Dialog):
 
     def create(self, evt=None):
         try:
-            if self.open_existing():
+            if self._open_existing():
                 return
             plan = self._plan()
-            plan.unsaved = self._unsaved()
-            icon = wx.ICON_WARNING if plan.unsaved else wx.ICON_QUESTION
-            if self._message(self.confirm_text(plan),
+            unsaved = self._unsaved()
+            icon = wx.ICON_WARNING if unsaved else wx.ICON_QUESTION
+            if self._message(self._confirm_text(plan, unsaved),
                              wx.YES_NO | wx.NO_DEFAULT | icon) != wx.ID_YES:
                 return
             plan = self._plan()     # files may have been saved meanwhile
             with wx.BusyCursor():
                 notes = core.execute(plan)
-        except core.BoardManagerError as e:
+        except BoardManagerError as e:
             self._message(str(e), wx.OK | wx.ICON_ERROR)
             return
         except OSError as e:
@@ -207,6 +212,6 @@ class BoardManagerDialog(wx.Dialog):
         else:
             text += "\n\nKiCad could not be started. Open it yourself:\n%s" % plan.project_file
         if notes:
-            text += "\n\nPlease check:\n" + "\n".join("  - " + n for n in notes)
+            text += "\n\nPlease check:\n" + bullets(notes)
         self._message(text, wx.OK | wx.ICON_INFORMATION)
         self.EndModal(wx.ID_OK)
